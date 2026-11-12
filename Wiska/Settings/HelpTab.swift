@@ -91,8 +91,19 @@ struct HelpTab: View {
                 Text("Puts Wiska's version, your settings and what it logged since it started on the clipboard. It has word counts, timings and error types — never what you said or the text you were working in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("About") {
+                LabeledContent("Version", value: Self.versionText)
+            }
         }
         .formStyle(.grouped)
+    }
+
+    /// The version and build number from the app's Info.plist (set from MARKETING_VERSION).
+    static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
     }
 
     static let editExamples = [

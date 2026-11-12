@@ -6,6 +6,10 @@ Releases follow the project's git tags. Entries were reconstructed from the comm
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-11-12
+
+- Settings → Help shows the app's version (About section)
+- README: shows the current version, a "What's new" section and the screenshots in an HTML grid with captions
 - SwiftLint clean (`.swiftlint.yml`; naming and size rules off, build folders excluded). The force casts
   and tries it flags are marked with why they're safe. CI is waived until GitHub runners have Xcode 27
 

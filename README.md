@@ -6,6 +6,16 @@ Private, on-device dictation for macOS. Hold **fn**, speak, release — your wor
   <img src="docs/images/settings-models.png" width="420" alt="Settings → Models: Parakeet, KB-Whisper and Gemma, downloaded and updated on request">
 </p>
 
+**Version: 1.4.4** · also shown in Settings → Help → About
+
+## What's new in 1.4.4
+
+- Settings → Help shows the app's version (About section).
+- README: shows the current version, a "What's new" section and the screenshots in an HTML grid with captions.
+- SwiftLint clean (`.swiftlint.yml`; naming and size rules off, build folders excluded). CI is waived until GitHub runners have Xcode 27.
+
+Older versions: see [CHANGELOG.md](CHANGELOG.md).
+
 ## Download
 
 **[Download Wiska for macOS (Wiska.zip, about 21 MB)](https://github.com/jozeta/Wiska/releases/latest/download/Wiska.zip)** — or see all [releases](https://github.com/jozeta/Wiska/releases).
@@ -79,14 +89,20 @@ Clippy here is an original drawing in the spirit of the Office assistant; Wiska 
 
 ## Screenshots
 
-| | |
-|---|---|
-| <img src="docs/images/settings-general.png" width="380" alt="General settings"> | <img src="docs/images/settings-cleanup.png" width="380" alt="Cleanup settings: language model, Fix grammar, styles per kind of app"> |
-| **General** — push-to-talk, hands-free, edit by voice | **Cleanup** — language model, Fix grammar, a style per kind of app |
-| <img src="docs/images/settings-models.png" width="380" alt="Models: download, remove and update every model"> | <img src="docs/images/settings-commands.png" width="380" alt="Saved commands"> |
-| **Models** — every optional model in one place, with update checks | **Commands** — name the instructions you use often |
-| <img src="docs/images/settings-appearance.png" width="380" alt="Appearance: the four dictation themes and the orb's settings"> | <img src="docs/images/settings-appearance-clippy.png" width="380" alt="Appearance with Clippy chosen: his size, following the pointer, window behavior"> |
-| **Appearance** — four dictation themes, the orb's size and placement | **Appearance → Clippy** — size, eyes that follow the pointer, on top or on the desktop |
+<table>
+<tr>
+<td align="center"><img src="docs/images/settings-general.png" width="380" alt="General settings"><br>General — push-to-talk, hands-free, edit by voice</td>
+<td align="center"><img src="docs/images/settings-cleanup.png" width="380" alt="Cleanup settings: language model, Fix grammar, styles per kind of app"><br>Cleanup — language model, Fix grammar, a style per kind of app</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/settings-models.png" width="380" alt="Models: download, remove and update every model"><br>Models — every optional model in one place, with update checks</td>
+<td align="center"><img src="docs/images/settings-commands.png" width="380" alt="Saved commands"><br>Commands — name the instructions you use often</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/settings-appearance.png" width="380" alt="Appearance: the four dictation themes and the orb's settings"><br>Appearance — four dictation themes, the orb's size and placement</td>
+<td align="center"><img src="docs/images/settings-appearance-clippy.png" width="380" alt="Appearance with Clippy chosen: his size, following the pointer, window behavior"><br>Appearance → Clippy — size, eyes that follow the pointer, on top or on the desktop</td>
+</tr>
+</table>
 
 ## Using Wiska
 
