@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "WiskaKit", targets: ["Core", "Hotkey", "Audio", "SpeechToText", "Cleanup", "Injection", "Dictation", "HUD", "Preferences", "Parakeet", "History", "LocalModel", "KBWhisper", "Updates"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.2"),
+        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.4"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.32.3"),
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.32.3"),
         .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.3.5"),
