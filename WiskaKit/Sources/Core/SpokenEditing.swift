@@ -36,7 +36,7 @@ extension Language {
             SpokenMark(["question mark"], "?"), SpokenMark(["exclamation mark", "exclamation point"], "!"),
             SpokenMark(["colon"], ":", isNoun: true), SpokenMark(["semicolon", "semi colon"], ";")]
         case .swedish: [
-            SpokenMark(["kommatecken"], ","), SpokenMark(["punkt"], ".", onlyAtEnd: true, isNoun: true, proseAfter: [
+            SpokenMark(["kommatecken"], ","), SpokenMark(["punkt"], ".", isNoun: true, proseAfter: [
                 "nästa", "sista", "första", "andra", "tredje", "samma", "varje", "viktig", "viktiga", "viktigaste",
                 "svag", "svaga", "stark", "starka", "enda", "övrig", "övriga", "ny", "nya"]),
             SpokenMark(["frågetecken"], "?"),

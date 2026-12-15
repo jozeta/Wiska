@@ -59,6 +59,7 @@ struct SpokenEditingTests {
         (.swedish, "Det är en viktig punkt i mötet", "Det är en viktig punkt i mötet"),
         (.swedish, "Vi går vidare till nästa punkt", "Vi går vidare till nästa punkt"),
         (.swedish, "Vi ses imorgon punkt", "Vi ses imorgon."),
+        (.swedish, "Hej punkt hur mår du frågetecken", "Hej. Hur mår du?"),
         (.german, "Das ist ein wichtiger Punkt", "Das ist ein wichtiger Punkt"),
         (.german, "Wir sehen uns morgen Punkt", "Wir sehen uns morgen."),
         (.french, "C'est un bon point", "C'est un bon point"),
