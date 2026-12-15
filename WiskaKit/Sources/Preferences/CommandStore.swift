@@ -78,14 +78,7 @@ public final class CommandStore {
             return (try JSONDecoder().decode([SavedCommand].self, from: Data(contentsOf: url)), nil)
         } catch {
             // Never overwrite a file we couldn't read: keep it aside for the user.
-            let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
-                .replacingOccurrences(of: ":", with: "-")
-            // The date for people, a short random suffix so two in the same instant never collide.
-            let suffix = UUID().uuidString.prefix(6)
-            let aside = url.deletingLastPathComponent().appendingPathComponent("commands.corrupt-\(stamp)-\(suffix).json")
-            do {
-                try FileManager.default.moveItem(at: url, to: aside)
-            } catch {
+            guard let aside = UnreadableFile.setAside(url, as: "commands") else {
                 log.error("commands.json unreadable and couldn't be moved aside")
                 return (nil, nil)
             }
