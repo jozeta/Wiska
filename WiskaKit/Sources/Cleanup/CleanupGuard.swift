@@ -24,11 +24,19 @@ public enum CleanupGuard {
         // Grammar fixes change words ("buyed" → "bought"): a word near one that was said isn't new.
         let newWords = newWordCount(output, known: inputSet, digitsAllowed: spokeNumbers,
                                     nearWords: grammar ? input : [], repaired: repaired)
-        if Double(newWords) > max(1, maxNewWordShare * Double(output.count)) {
+        // A question gets no new words at all: any is an answer ("…of France? Paris.").
+        let asked = question(original, rules: rules)
+        let allowed = asked == .none ? max(1, maxNewWordShare * Double(output.count)) : 0
+        if Double(newWords) > allowed {
             return .reject("new words")
         }
+        // An added "not" flips the meaning, so it never counts as an allowed new word.
+        let negations = { (words: [String]) in words.filter(rules.negationWords.contains).count }
+        if negations(output) > negations(input) {
+            return .reject("negation added")
+        }
         // A spoken question must stay a question; a statement in its place is an answer.
-        if let first = input.first, rules.questionWords.contains(first), !cleaned.contains("?") {
+        if asked == .clear, !cleaned.contains("?") {
             return .reject("question answered")
         }
 
@@ -48,6 +56,25 @@ public enum CleanupGuard {
         let minimumKept = level == .light ? (grammar ? 0.8 : 1.0) : 0.4
         if Double(kept) / Double(required.count) < minimumKept { return .reject("dropped words") }
         return .accept
+    }
+
+    enum Question { case none, ambiguous, clear }
+
+    /// Whether the dictation asks something: the recogniser wrote "?", or a sentence starts with
+    /// a question word, also after fillers and lead-ins ("so what is…", "okay, vad är…").
+    /// "Do", "can" and the like start statements too ("do the dishes"): only `ambiguous`.
+    static func question(_ original: String, rules: LanguageRules) -> Question {
+        if original.contains("?") { return .clear }
+        var found = Question.none
+        for sentence in original.split(whereSeparator: { ".!;\n".contains($0) }) {
+            for word in words(String(sentence)) {
+                if rules.questionWords.contains(word) { return .clear }
+                if rules.ambiguousQuestionWords.contains(word) { found = .ambiguous }
+                guard rules.fillerSounds.contains(word) || rules.softFillers.contains(word)
+                    || rules.leadIns.contains(word) else { break }
+            }
+        }
+        return found
     }
 
     /// Words a grammar fix turns into each other: "a"/"an", "has"/"have", "buyed"/"bought".

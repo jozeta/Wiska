@@ -41,4 +41,50 @@ struct LanguageRulesTests {
         #expect(rules.fillerSounds.isSuperset(of: ["äh", "euh"]))
         #expect(rules.newLine.contains("neue zeile") && rules.newLine.contains("nouvelle ligne"))
     }
+
+    /// With the language unknown, a word that is ordinary in one language ("to", "komma")
+    /// is never a number or a punctuation word from another.
+    @Test func mergedRulesDropNumbersAndMarksThatAreOrdinaryWords() {
+        let englishDanish = LanguageRules.merged([.english, .danish])
+        #expect(!englishDanish.numberWords.contains("to"))
+        #expect(!englishDanish.numberWords.contains("fire"))
+        #expect(englishDanish.numberWords.isSuperset(of: ["two", "tre", "fem"]))
+        let swedishDanish = LanguageRules.merged([.swedish, .danish])
+        #expect(!swedishDanish.spokenMarks.contains { $0.phrases.contains("komma") })
+        #expect(swedishDanish.spokenMarks.contains { $0.phrases.contains("punktum") })
+        #expect(!LanguageRules.merged([.swedish, .german]).spokenMarks.contains { $0.phrases.contains("komma") })
+        #expect(!LanguageRules.merged([.swedish, .dutch]).spokenMarks.contains { $0.phrases.contains("komma") })
+        #expect(LanguageRules.merged([.german, .danish]).spokenMarks.contains { $0.phrases.contains("komma") })
+        #expect(Language.danish.rules.numberWords.contains("to"))
+    }
+
+    @Test func mergedNumbersAndMarksNeverClashWithAnOrdinaryWord() {
+        for a in Language.allCases {
+            for b in Language.allCases where a != b {
+                let merged = LanguageRules.merged([a, b])
+                let marks = Set(merged.spokenMarks.flatMap(\.phrases))
+                for language in [a, b] {
+                    let rules = language.rules
+                    let ordinary = rules.ordinaryWords.subtracting(rules.numberWords)
+                        .subtracting(rules.spokenMarks.flatMap(\.phrases))
+                    #expect(merged.numberWords.isDisjoint(with: ordinary), "\([a, b]) numbers clash in \(language)")
+                    #expect(marks.isDisjoint(with: ordinary), "\([a, b]) marks clash in \(language)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: Language.allCases)
+    func everyLanguageHasNegationsAndLeadIns(language: Language) {
+        #expect(!language.rules.negationWords.isEmpty)
+        #expect(!language.rules.leadIns.isEmpty)
+    }
+
+    /// Auxiliaries that start statements ("do the dishes", "zijn auto") don't make a question alone.
+    @Test func ambiguousAuxiliariesAreNotQuestionWords() {
+        #expect(!Language.english.rules.questionWords.contains("do"))
+        #expect(!Language.english.rules.questionWords.contains("can"))
+        #expect(!Language.dutch.rules.questionWords.contains("zijn"))
+        #expect(Language.english.rules.ambiguousQuestionWords.isSuperset(of: ["do", "can"]))
+    }
 }
