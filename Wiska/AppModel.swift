@@ -182,10 +182,13 @@ final class AppModel {
         self.appleEditor = appleEditor
         self.localRewriter = localRewriter
         self.localEditor = localEditor
-        // A finished download is what the user asked for: use it, and load it now.
+        // A first download is what the user asked for: use it, and load it now. An update keeps
+        // the user's choice and only reloads the model if it's in use.
         kbWhisperStore.onDownloaded = { [weak self] in
-            self?.settings.useKBWhisper = true
-            self?.kbWhisper.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
+            if action == .selectAndLoad { settings.useKBWhisper = true }
+            if action != .nothing { kbWhisper.prepare() }
         }
         // A download that failed, was cancelled or had no room: Gemma isn't there, so back to Apple.
         gemmaStore.onDownloadEnded = { [weak self] in
@@ -193,8 +196,11 @@ final class AppModel {
             settings.languageModel = .apple
         }
         gemmaStore.onDownloaded = { [weak self] in
-            self?.settings.languageModel = .gemma
-            self?.gemma.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
+                                                     inUse: settings.languageModel == .gemma)
+            if action == .selectAndLoad { settings.languageModel = .gemma }
+            if action != .nothing { gemma.prepare() }
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
