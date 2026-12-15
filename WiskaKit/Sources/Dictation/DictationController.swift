@@ -31,6 +31,9 @@ public final class DictationController {
     public private(set) var preview = "" { didSet { if oldValue != preview { notify() } } }
     /// The recording in progress is an instruction (fn+⌃): edit the selection, or write at the cursor.
     public private(set) var isCommand = false { didSet { if oldValue != isCommand { notify() } } }
+    /// The last dictation's text went to the clipboard instead of being pasted, because another app
+    /// was in front by the time it was ready.
+    public private(set) var copiedInsteadOfPasting = false
     public var onChange: (@MainActor (State, AudioLevel) -> Void)?
     public var onLanguageDetected: (@MainActor (Language) -> Void)?
     /// A finished dictation (pasted, or paste failed) for history. Never for secure input.
@@ -49,6 +52,10 @@ public final class DictationController {
     private let commands: @MainActor () -> [SavedCommand]
     /// A password field has focus: nothing may be read or pasted there.
     private let isSecureInput: @MainActor () -> Bool
+    /// The app in front now (bundle ID), compared with the one dictation started in.
+    private let frontmostApp: @MainActor () -> String?
+    /// Takes the text when the app changed meanwhile; without it the check is off.
+    private let copier: (any TextInjector)?
     private let maxDuration: Duration
     private let noticeDuration: Duration
     private let releaseTail: Duration
@@ -57,6 +64,10 @@ public final class DictationController {
     private var context = DictationContext()
     private var capturedSamples = 0
     private var sessionTask: Task<any TranscriptionSession, Error>?
+    /// The session being waited for after fn was released (a model download can take minutes).
+    private var finishingSession: Task<any TranscriptionSession, Error>?
+    /// fn went down while waiting for the model: a cancel that follows (a tap, or fn+Esc) cancels the wait.
+    private var cancelArmed = false
     private var levelTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     private var resetTask: Task<Void, Never>?
@@ -78,6 +89,8 @@ public final class DictationController {
         editor: (any TextEditor)? = nil,
         commands: @escaping @MainActor () -> [SavedCommand] = { [] },
         isSecureInput: @escaping @MainActor () -> Bool = { false },
+        frontmostApp: @escaping @MainActor () -> String? = { nil },
+        copier: (any TextInjector)? = nil,
         maxDuration: Duration = .seconds(300),
         noticeDuration: Duration = .milliseconds(1_500),
         releaseTail: Duration = .milliseconds(150)
@@ -93,6 +106,8 @@ public final class DictationController {
         self.editor = editor
         self.commands = commands
         self.isSecureInput = isSecureInput
+        self.frontmostApp = frontmostApp
+        self.copier = copier
         self.maxDuration = maxDuration
         self.noticeDuration = noticeDuration
         self.releaseTail = releaseTail
@@ -101,10 +116,12 @@ public final class DictationController {
     public func handle(_ command: DictationCommand) {
         switch command {
         case .start(let choice):
+            if state == .preparingModel { cancelArmed = true }
             guard canStart else { return }
             isCommand = false
             startListening(choice)
         case .finish:
+            cancelArmed = false
             guard state == .listening else { return }
             // Leave .listening synchronously so a stray cancel/start arriving while
             // the pipeline runs can't cancel or restart it.
@@ -118,6 +135,10 @@ public final class DictationController {
             state = ready ? .transcribing : .preparingModel
             currentTask = Task { await finishDictation() }
         case .cancel:
+            if state == .preparingModel, cancelArmed {
+                cancelWaitingForModel()
+                return
+            }
             guard state == .listening else { return }
             Self.log.notice("cancelled after \(self.audioSeconds, privacy: .public) s of audio")
             cancelListening()
@@ -149,6 +170,7 @@ public final class DictationController {
 
     private func startListening(_ choice: LanguageChoice) {
         resetTask?.cancel()
+        copiedInsteadOfPasting = false
         endHandsFree()
         endPreview()
         context = contextProvider()
@@ -226,14 +248,25 @@ public final class DictationController {
             return
         }
         self.sessionTask = nil
+        finishingSession = sessionTask
+        cancelArmed = false
 
         let transcript: Transcript
         let transcribeStart = ContinuousClock.now
         do {
             let session = try await sessionTask.value
+            // Cancelled while the model was being prepared: whatever comes now is no longer wanted.
+            // (A newer dictation may be running by now: touch nothing.)
+            guard !Task.isCancelled else {
+                session.cancel()
+                return
+            }
+            finishingSession = nil
             state = .transcribing
             transcript = try await session.finish()
         } catch {
+            guard !Task.isCancelled else { return }
+            finishingSession = nil
             Self.log.error("transcription failed after \(self.audioSeconds, privacy: .public) s of audio: \(Log.summary(error), privacy: .public)")
             fail(.transcription(String(describing: error)))
             return
@@ -266,12 +299,19 @@ public final class DictationController {
                 fail(.noSpeech)
                 return
             }
+            guard !Task.isCancelled else { return }
             state = .injecting
+            if try await copyIfAppChanged(finalText) {
+                state = .idle
+                record(transcript, finalText, pasted: false)
+                return
+            }
             try await injector.inject(finalText)
         } catch InjectionError.secureInputActive {
             fail(.secureInput)
             return
         } catch {
+            guard !Task.isCancelled else { return }
             Self.log.error("paste failed: \(Log.summary(error), privacy: .public)")
             if !finalText.isEmpty { record(transcript, finalText, pasted: false) }
             fail(.injection(String(describing: error)))
@@ -320,6 +360,10 @@ public final class DictationController {
                 output = try await editor.write(instruction: instruction, context: context, language: transcript.language)
             }
             state = .injecting
+            if try await copyIfAppChanged(output) {
+                state = .idle
+                return
+            }
             try await injector.inject(output)
             Self.log.notice("command pasted \(Log.words(output)) words after \(Log.ms(ContinuousClock.now - start), privacy: .public)")
         } catch EditError.unavailable {
@@ -335,6 +379,31 @@ public final class DictationController {
         } catch {
             fail(.injection(String(describing: error))); return
         }
+        state = .idle
+    }
+
+    /// Another app came to the front while the text was being prepared (a model download, a slow
+    /// cleanup): pasting there would put the text somewhere the user didn't dictate into, so it goes
+    /// to the clipboard instead. Returns whether it did.
+    private func copyIfAppChanged(_ text: String) async throws -> Bool {
+        guard let copier, let started = context.appBundleID, let now = frontmostApp(), now != started else {
+            return false
+        }
+        Self.log.notice("app changed since dictation started (\(started, privacy: .public) → \(now, privacy: .public)); copied instead of pasting")
+        try await copier.inject(text)
+        copiedInsteadOfPasting = true
+        return true
+    }
+
+    /// fn tapped (or fn+Esc) while the speech model was still downloading or loading: drop this
+    /// dictation. The wait itself may not stop at once; when it ends, its result is discarded.
+    private func cancelWaitingForModel() {
+        Self.log.notice("cancelled while preparing the speech model")
+        cancelArmed = false
+        finishingSession?.cancel()
+        finishingSession = nil
+        currentTask?.cancel()
+        isCommand = false
         state = .idle
     }
 

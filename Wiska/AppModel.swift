@@ -166,7 +166,10 @@ final class AppModel {
             editor: SwitchingEditor(choice: { settings.languageModel }, apple: appleEditor, local: localEditor,
                                     appleAvailable: { rewriter.isAvailable }, localAvailable: { gemma.isAvailable }),
             commands: { commandStore.commands },
-            isSecureInput: { IsSecureEventInputEnabled() }
+            isSecureInput: { IsSecureEventInputEnabled() },
+            // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
+            frontmostApp: { FrontApp.bundleID() },
+            copier: ClipboardCopier()
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -195,7 +198,8 @@ final class AppModel {
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
-            let finishedCopy = state == .idle && dictationState == .injecting && settings.outputMode == .clipboard
+            let finishedCopy = state == .idle && dictationState == .injecting
+                && (settings.outputMode == .clipboard || controller.copiedInsteadOfPasting)
             // A new dictation: the last one's correction watch ends now.
             if state == .listening && dictationState != .listening { correctionWatcher.finish() }
             if dictationState != state { dictationState = state }
@@ -207,7 +211,11 @@ final class AppModel {
             hud.show(hudContent(for: state, audio: audio),
                      hideAfter: Date() < holdHideUntil ? .milliseconds(450) : .zero)
             // Copy-only: nothing appeared in the app, so say where the text went.
-            if finishedCopy { flash("Copied — press ⌘V to paste", for: .milliseconds(1_500)) }
+            if finishedCopy {
+                let text = controller.copiedInsteadOfPasting ? "App changed — copied, press ⌘V to paste"
+                                                             : "Copied — press ⌘V to paste"
+                flash(text, for: .milliseconds(controller.copiedInsteadOfPasting ? 2_500 : 1_500))
+            }
         }
         controller.onLanguageDetected = { [weak self] language in
             guard let self else { return }
