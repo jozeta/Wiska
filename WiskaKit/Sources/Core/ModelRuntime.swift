@@ -78,15 +78,22 @@ public actor ModelRuntime<Model: Sendable> {
     public func use<T: Sendable>(from directory: URL, _ body: @Sendable (Model) async throws -> T) async throws -> T {
         let loaded = try await load(from: directory)
         try Task.checkCancellation()
-        await waitForTurn()
+        // Running or waiting: the idle clock stops, so the model isn't let go mid-use.
+        callers += 1
+        idleTask?.cancel()
+        idleTask = nil
         defer {
-            endTurn()
-            scheduleUnload()
+            callers -= 1
+            if callers == 0 { scheduleUnload() }
         }
+        await waitForTurn()
+        defer { endTurn() }
         try Task.checkCancellation()
         return try await body(loaded)
     }
 
+    /// Calls between their load and their end (running or waiting for their turn).
+    private var callers = 0
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -124,7 +131,14 @@ public actor ModelRuntime<Model: Sendable> {
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: limit)
             guard !Task.isCancelled else { return }
-            await self?.unload()
+            await self?.unloadIfIdle()
         }
+    }
+
+    /// The idle clock ran out: let the model go unless a call has started meanwhile (its end
+    /// restarts the clock).
+    private func unloadIfIdle() {
+        guard callers == 0 else { return }
+        unload()
     }
 }

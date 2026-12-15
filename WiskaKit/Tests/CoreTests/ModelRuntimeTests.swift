@@ -59,6 +59,55 @@ struct ModelRuntimeTests {
         #expect(await runtime.isLoaded == false)
     }
 
+    /// A call that starts just before the idle limit runs out keeps its model: it isn't let go
+    /// (nor its memory freed) mid-use, and the next call doesn't load it again.
+    @Test func idleLimitNeverUnloadsAModelInUse() async throws {
+        let loads = Concurrency()
+        let releases = Concurrency()
+        let runtime = ModelRuntime<Int>(idleLimit: .milliseconds(300), release: {
+            Task { await releases.enter() }
+        }) { _ in
+            await loads.enter()
+            return 1
+        }
+        _ = try await runtime.load(from: directory)
+        try await Task.sleep(for: .milliseconds(250))
+        let loadedThroughout = try await runtime.use(from: directory) { _ in
+            try await Task.sleep(for: .milliseconds(200))
+            return await runtime.isLoaded
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(loadedThroughout)
+        #expect(await releases.runs == 0)
+        _ = try await runtime.use(from: directory) { _ in 0 }
+        #expect(await loads.runs == 1)
+    }
+
+    /// A call waiting for its turn also keeps the model.
+    @Test func idleLimitNeverUnloadsWhileACallWaits() async throws {
+        let loads = Concurrency()
+        let runtime = ModelRuntime<Int>(idleLimit: .milliseconds(150)) { _ in
+            await loads.enter()
+            return 1
+        }
+        let unloadedMidUse = Concurrency()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<3 {
+                group.addTask {
+                    try await runtime.use(from: directory) { _ in
+                        try await Task.sleep(for: .milliseconds(200))
+                        if await !runtime.isLoaded { await unloadedMidUse.enter() }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(await unloadedMidUse.runs == 0)
+        #expect(await loads.runs == 1)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(await runtime.isLoaded == false)   // let go once everyone is done
+    }
+
     /// "Never": the model stays until Wiska quits.
     @Test func noIdleLimitKeepsTheModel() async throws {
         let runtime = ModelRuntime<Int>(idleLimit: .milliseconds(50)) { _ in 1 }
