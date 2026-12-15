@@ -71,6 +71,25 @@ struct SpokenEditingTests {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
+    /// With the language unknown (merged rules) noun phrases stay words too.
+    @Test func nounPhrasesStayWordsWithMergedRules() {
+        let rules = LanguageRules.merged([.english, .swedish])
+        #expect(VoiceCommands.apply("Let's extend the grace period", rules: rules) == "Let's extend the grace period")
+        #expect(VoiceCommands.apply("Vi går vidare till nästa punkt", rules: rules) == "Vi går vidare till nästa punkt")
+    }
+
+    // Words that often end a sentence don't keep a spoken full stop a word.
+    @Test(arguments: [
+        (Language.english, "Wait a second period", "Wait a second."),
+        (.english, "It's about time period", "It's about time."),
+        (.french, "C'est bon point", "C'est bon."),
+        (.dutch, "Dat is goed punt", "Dat is goed."),
+        (.swedish, "Hon är stark punkt vi går", "Hon är stark. Vi går"),
+    ])
+    func aFullStopAfterAWordThatEndsSentences(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
     // A number before a mark is a decimal only for comma/point with a number after it too.
     @Test(arguments: [
         (Language.english, "The total is 42 full stop", "The total is 42."),

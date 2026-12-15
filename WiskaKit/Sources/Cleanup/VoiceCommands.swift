@@ -37,18 +37,24 @@ public enum VoiceCommands {
 
     /// Ranges of command matches (leading spaces/commas + phrase + trailing punctuation),
     /// skipping matches whose preceding word marks them as ordinary prose.
-    private static func commandMatches(_ phrases: [String], in text: String,
-                                       blockedAfter blocked: Set<String>) -> [Range<String.Index>] {
+    /// `adjectives` block too, but only after one of `determiners` or another adjective.
+    private static func commandMatches(_ phrases: [String], in text: String, blockedAfter blocked: Set<String>,
+                                       adjectives: Set<String> = [], determiners: Set<String> = []) -> [Range<String.Index>] {
         let regex = try! NSRegularExpression(pattern: "[ \\t,]*" + pattern(phrases) + trailing, // swiftlint:disable:this force_try -- pattern built from fixed phrases
                                              options: [.caseInsensitive])
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             guard let range = Range(match.range, in: text) else { return nil }
             let before = text[..<range.lowerBound]
-            let previousWord = before.split(whereSeparator: { $0.isWhitespace }).last
+            let previous = before.split(whereSeparator: { $0.isWhitespace }).suffix(2)
                 .map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
             // A sentence boundary right before the phrase always allows the command.
             let afterSentenceEnd = before.last.map { ".!?\n".contains($0) } ?? true
-            if !afterSentenceEnd, let previousWord, blocked.contains(previousWord) { return nil }
+            if !afterSentenceEnd, let previousWord = previous.last {
+                if blocked.contains(previousWord) { return nil }
+                // "a long period", "a long time period": the adjective follows a determiner or another one.
+                if adjectives.contains(previousWord), previous.count == 2,
+                   determiners.contains(previous[0]) || adjectives.contains(previous[0]) || blocked.contains(previous[0]) { return nil }
+            }
             return range
         }
     }
@@ -112,7 +118,8 @@ public enum VoiceCommands {
             .sorted { $0.phrase.count > $1.phrase.count }
         for (phrase, mark) in ordered {
             let blocked = (mark.isNoun ? determiners : []).union(mark.proseAfter)
-            for range in commandMatches([phrase], in: result, blockedAfter: blocked).reversed() {
+            for range in commandMatches([phrase], in: result, blockedAfter: blocked,
+                                        adjectives: mark.adjectives, determiners: determiners).reversed() {
                 let atEnd = range.upperBound == result.endIndex
                 if mark.onlyAtEnd && !atEnd { continue }
                 // A comma or point between two numbers is a decimal ("3 Komma 5"), not a mark.

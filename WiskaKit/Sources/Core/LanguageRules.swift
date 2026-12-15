@@ -96,7 +96,8 @@ public struct LanguageRules: Sendable, Equatable {
         all.numberWords.subtract(ordinary)
         all.spokenMarks = all.spokenMarks.compactMap { mark in
             let phrases = mark.phrases.filter { !ordinary.contains($0) }
-            return phrases.isEmpty ? nil : SpokenMark(phrases, mark.mark, onlyAtEnd: mark.onlyAtEnd, isNoun: mark.isNoun)
+            return phrases.isEmpty ? nil : SpokenMark(phrases, mark.mark, onlyAtEnd: mark.onlyAtEnd, isNoun: mark.isNoun,
+                                                             proseAfter: mark.proseAfter, adjectives: mark.adjectives)
         }
         return all
     }
