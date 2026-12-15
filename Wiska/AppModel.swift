@@ -170,7 +170,10 @@ final class AppModel {
             editor: SwitchingEditor(choice: { settings.languageModel }, apple: appleEditor, local: localEditor,
                                     appleAvailable: { rewriter.isAvailable }, localAvailable: { gemma.isAvailable }),
             commands: { commandStore.commands },
-            isSecureInput: { IsSecureEventInputEnabled() }
+            isSecureInput: { IsSecureEventInputEnabled() },
+            // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
+            frontmostApp: { FrontApp.bundleID() },
+            copier: ClipboardCopier()
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -183,10 +186,13 @@ final class AppModel {
         self.appleEditor = appleEditor
         self.localRewriter = localRewriter
         self.localEditor = localEditor
-        // A finished download is what the user asked for: use it, and load it now.
+        // A first download is what the user asked for: use it, and load it now. An update keeps
+        // the user's choice and only reloads the model if it's in use.
         kbWhisperStore.onDownloaded = { [weak self] in
-            self?.settings.useKBWhisper = true
-            self?.kbWhisper.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
+            if action == .selectAndLoad { settings.useKBWhisper = true }
+            if action != .nothing { kbWhisper.prepare() }
         }
         // A download that failed, was cancelled or had no room: Gemma isn't there, so back to Apple.
         gemmaStore.onDownloadEnded = { [weak self] in
@@ -194,12 +200,16 @@ final class AppModel {
             settings.languageModel = .apple
         }
         gemmaStore.onDownloaded = { [weak self] in
-            self?.settings.languageModel = .gemma
-            self?.gemma.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
+                                                     inUse: settings.languageModel == .gemma)
+            if action == .selectAndLoad { settings.languageModel = .gemma }
+            if action != .nothing { gemma.prepare() }
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
-            let finishedCopy = state == .idle && dictationState == .injecting && settings.outputMode == .clipboard
+            let finishedCopy = state == .idle && dictationState == .injecting
+                && (settings.outputMode == .clipboard || controller.copiedInsteadOfPasting)
             // A new dictation: the last one's correction watch ends now.
             if state == .listening && dictationState != .listening { correctionWatcher.finish() }
             if dictationState != state { dictationState = state }
@@ -211,7 +221,11 @@ final class AppModel {
             hud.show(hudContent(for: state, audio: audio),
                      hideAfter: Date() < holdHideUntil ? .milliseconds(450) : .zero)
             // Copy-only: nothing appeared in the app, so say where the text went.
-            if finishedCopy { flash("Copied — press ⌘V to paste", for: .milliseconds(1_500)) }
+            if finishedCopy {
+                let text = controller.copiedInsteadOfPasting ? "App changed — copied, press ⌘V to paste"
+                                                             : "Copied — press ⌘V to paste"
+                flash(text, for: .milliseconds(controller.copiedInsteadOfPasting ? 2_500 : 1_500))
+            }
         }
         controller.onLanguageDetected = { [weak self] language in
             guard let self else { return }
@@ -229,6 +243,11 @@ final class AppModel {
             if !record.finalText.isEmpty, let app = record.appBundleID, app != Bundle.main.bundleIdentifier {
                 settings.noteRecentApp(app)
             }
+        }
+        // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        history?.onDelete = { [weak self] deletion in
+            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
         parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
@@ -577,6 +596,13 @@ final class AppModel {
 
     func applyRetention() {
         history?.apply(retention: settings.historyRetention)
+    }
+
+    /// Settings → History → "Keep history" changed. Off deletes all history: the copy kept for
+    /// Paste Last goes too (also without a history store). Later dictations are kept again.
+    func retentionChanged() {
+        if settings.historyRetention == .off { lastDictationText = nil }
+        applyRetention()
     }
 
     var onboarding: OnboardingState {

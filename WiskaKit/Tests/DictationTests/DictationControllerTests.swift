@@ -15,6 +15,7 @@ struct DictationControllerTests {
 
     func makeController(maxDuration: Duration = .seconds(300), releaseTail: Duration = .zero,
                         silence: TimeInterval = 30, showPreview: Bool = true,
+                        frontmostApp: (@MainActor () -> String?)? = nil, copier: (any TextInjector)? = nil,
                         provider: (@MainActor (LanguageChoice) -> any Transcriber)? = nil) -> DictationController {
         let transcriber = transcriber
         return DictationController(
@@ -22,6 +23,7 @@ struct DictationControllerTests {
             contextProvider: { DictationContext(appBundleID: "com.apple.TextEdit") },
             handsFreeSilence: { silence }, showPreview: { showPreview }, selection: selection, editor: editor,
             commands: { [commandList] in commandList.value },
+            frontmostApp: frontmostApp ?? { "com.apple.TextEdit" }, copier: copier,
             maxDuration: maxDuration, noticeDuration: .seconds(60), releaseTail: releaseTail
         )
     }
@@ -684,5 +686,139 @@ struct DictationControllerTests {
         #expect(controller.state == .failed(.secureInput))
         #expect(selection.reads == 0)
         #expect(editor.calls.isEmpty)
+    }
+
+    // MARK: Waiting for a model, and the app changing meanwhile
+
+    /// Lets the finishing task run up to its first await.
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    @Test func fnTapWhilePreparingModelCancelsAndInjectsNothing() async {
+        transcriber.isReady = false
+        transcriber.holdMake = true                  // an asset download that ignores cancellation
+        let controller = makeController()
+        controller.handle(en)
+        audio.emit([0.1])
+        controller.handle(.finish)
+        let finishing = controller.currentTask
+        await settle()
+        #expect(controller.state == .preparingModel)
+        // A quick fn tap arrives as start + cancel.
+        controller.handle(en)
+        controller.handle(.cancel)
+        #expect(controller.state == .idle)
+        #expect(audio.startCount == 1)
+        transcriber.releaseMake()
+        await finishing?.value
+        #expect(injector.injected.isEmpty)
+        #expect(controller.state == .idle)
+        #expect(transcriber.session.cancelled)
+    }
+
+    @Test func strayCancelWhilePreparingModelWithoutFnIsIgnored() async {
+        transcriber.isReady = false
+        transcriber.holdMake = true
+        let controller = makeController()
+        controller.handle(en)
+        controller.handle(.finish)
+        let finishing = controller.currentTask
+        await settle()
+        controller.handle(.cancel)
+        #expect(controller.state == .preparingModel)
+        transcriber.releaseMake()
+        await finishing?.value
+        #expect(injector.injected == ["cleaned: hello world"])
+    }
+
+    @Test func cancelledWaitDoesNotDisturbTheNextDictation() async {
+        transcriber.isReady = false
+        transcriber.holdMake = true
+        let controller = makeController()
+        controller.handle(en)
+        controller.handle(.finish)
+        let finishing = controller.currentTask
+        await settle()
+        controller.handle(en)
+        controller.handle(.cancel)
+        transcriber.isReady = true
+        controller.handle(en)                        // a new dictation while the old wait is still stuck
+        #expect(controller.state == .listening)
+        transcriber.releaseMake()
+        await finishing?.value
+        #expect(controller.state == .listening)
+        #expect(injector.injected.isEmpty)
+        controller.handle(.cancel)
+        await controller.currentTask?.value
+    }
+
+    /// Cancelled during the release tail, before the session is awaited: the old dictation must not
+    /// stop or steal the recording started right after.
+    @Test func cancelDuringTheReleaseTailLeavesTheNextRecordingAlone() async throws {
+        transcriber.isReady = false
+        let controller = makeController(releaseTail: .milliseconds(100))
+        controller.handle(en)
+        controller.handle(.finish)
+        let finishing = controller.currentTask
+        controller.handle(en)
+        controller.handle(.cancel)
+        #expect(controller.state == .idle)
+        transcriber.isReady = true
+        controller.handle(en)
+        await finishing?.value
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(controller.state == .listening)
+        audio.emit([0.7])
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected == ["cleaned: hello world"])
+        #expect(transcriber.session.appended.last == [0.7])
+    }
+
+    @Test func appChangedMeanwhileCopiesInsteadOfPasting() async {
+        let copier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier)
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected.isEmpty)
+        #expect(copier.injected == ["cleaned: hello world"])
+        #expect(controller.copiedInsteadOfPasting)
+        #expect(controller.state == .idle)
+        #expect(records.value.map(\.pasted) == [false])
+    }
+
+    @Test func sameAppPastesAsUsual() async {
+        let copier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.TextEdit" }, copier: copier)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected == ["cleaned: hello world"])
+        #expect(copier.injected.isEmpty)
+        #expect(!controller.copiedInsteadOfPasting)
+    }
+
+    @Test func unknownFrontmostAppPastesAsUsual() async {
+        let copier = FakeInjector()
+        let controller = makeController(frontmostApp: { nil }, copier: copier)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected == ["cleaned: hello world"])
+    }
+
+    @Test func commandOutputIsCopiedWhenTheAppChanged() async {
+        let copier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier)
+        controller.handle(en)
+        controller.handle(.makeCommand)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected.isEmpty)
+        #expect(copier.injected == ["edited: hey can u send it"])
+        #expect(controller.copiedInsteadOfPasting)
     }
 }

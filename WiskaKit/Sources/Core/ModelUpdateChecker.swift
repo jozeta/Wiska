@@ -18,6 +18,21 @@ public protocol UpdatableModelStore: AnyObject {
     func startDownload()
 }
 
+/// What to do when a model download finishes.
+public enum DownloadedModelAction: Equatable, Sendable {
+    /// A first install is what the user asked for: switch to it and load it.
+    case selectAndLoad
+    /// An update of the model in use: load the new files.
+    case load
+    /// An update of a model the user isn't using: leave their choice alone.
+    case nothing
+
+    public static func after(update: Bool, inUse: Bool) -> Self {
+        guard update else { return .selectAndLoad }
+        return inUse ? .load : .nothing
+    }
+}
+
 /// Checks whether a newer revision of an installed model has been published.
 /// Never downloads by itself: `downloadUpdate()` is only called from the Settings button.
 @MainActor @Observable
@@ -33,6 +48,9 @@ public final class ModelUpdateChecker {
     private static let log = Log.logger("Models")
 
     public private(set) var state: State = .idle
+    /// "Download update" is replacing the installed model: the store's download hook is an update,
+    /// not a first install.
+    public private(set) var isUpdating = false
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
     @ObservationIgnored private let interval: @MainActor () -> Int
@@ -112,11 +130,13 @@ public final class ModelUpdateChecker {
     public func downloadUpdate() {
         guard case .updateAvailable = state else { return }
         store.remove()
+        isUpdating = true
         store.startDownload()
         state = .idle
         Task { [weak self] in
             guard let self else { return }
             while store.isDownloading { try? await Task.sleep(for: .milliseconds(200)) }
+            isUpdating = false
             // Quietly: offline right after a successful download isn't worth an error on the card.
             guard store.isInstalled else { return }
             do { try await check(now: Date()) } catch {

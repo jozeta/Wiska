@@ -142,4 +142,52 @@ struct HistoryStoreTests {
         }
         #expect(store.stats(now: now, calendar: calendar).words == 1)
     }
+
+    // MARK: Deletions are reported (Paste Last Dictation must forget deleted text)
+
+    final class Deletions { var value: [HistoryDeletion] = [] }
+
+    func watchDeletions() -> Deletions {
+        let seen = Deletions()
+        store.onDelete = { seen.value.append($0) }
+        return seen
+    }
+
+    @Test func deletingAnEntryReportsItsText() {
+        store.add(record("old", ageDays: 1), retention: .forever)
+        store.add(record("newest"), retention: .forever)
+        let seen = watchDeletions()
+        let newest = store.items(matching: "newest")[0]
+        store.delete(newest.id)
+        #expect(seen.value == [.entries(finalTexts: ["newest"])])
+        #expect(seen.value[0].removes("newest"))
+        #expect(!seen.value[0].removes("old"))
+    }
+
+    @Test func deleteAllAndRetentionOffReportEverything() {
+        store.add(record("a"), retention: .forever)
+        let seen = watchDeletions()
+        store.deleteAll()
+        store.add(record("b"), retention: .forever)
+        store.apply(retention: .off)
+        #expect(seen.value == [.all, .all])
+        #expect(HistoryDeletion.all.removes("anything"))
+    }
+
+    /// Retention Off runs every minute: with nothing stored, nothing was deleted (Paste Last keeps
+    /// the dictation it holds while history is off).
+    @Test func clearingAnEmptyHistoryReportsNothing() {
+        let seen = watchDeletions()
+        store.apply(retention: .off)
+        store.deleteAll()
+        #expect(seen.value.isEmpty)
+    }
+
+    @Test func expiredEntriesAreReported() {
+        store.add(record("ancient", ageDays: 400), retention: .forever)
+        store.add(record("fresh"), retention: .forever)
+        let seen = watchDeletions()
+        store.apply(retention: .month)
+        #expect(seen.value == [.entries(finalTexts: ["ancient"])])
+    }
 }
