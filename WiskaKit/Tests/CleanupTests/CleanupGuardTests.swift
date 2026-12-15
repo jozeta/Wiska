@@ -276,6 +276,16 @@ struct CleanupGuardTests {
                                    cleaned: "So what is the capital of France?", level: .polished) == .accept)
     }
 
+    /// A question word starting a later sentence is often a statement: no "?" needed, but
+    /// still no new words.
+    @Test func aLaterSentenceWithAQuestionWordMayBeAStatement() {
+        #expect(CleanupGuard.check(original: "i will call you. when you arrive let me know",
+                                   cleaned: "I will call you. When you arrive, let me know.", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "jag ringer dig. när du kommer fram säg till",
+                                   cleaned: "Jag ringer dig. När du kommer fram, säg till.", level: .polished,
+                                   rules: Language.swedish.rules) == .accept)
+    }
+
     /// A "?" the recogniser wrote marks a question, whatever word starts it.
     @Test func theOriginalsQuestionMarkMakesAQuestion() {
         #expect(CleanupGuard.check(original: "you are coming to the meeting tomorrow?",

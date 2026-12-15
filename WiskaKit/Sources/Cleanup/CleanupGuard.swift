@@ -60,15 +60,20 @@ public enum CleanupGuard {
 
     enum Question { case none, ambiguous, clear }
 
-    /// Whether the dictation asks something: the recogniser wrote "?", or a sentence starts with
-    /// a question word, also after fillers and lead-ins ("so what is…", "okay, vad är…").
-    /// "Do", "can" and the like start statements too ("do the dishes"): only `ambiguous`.
+    /// Whether the dictation asks something. `clear` (the output must keep a "?"): the recogniser
+    /// wrote "?", or the dictation starts with a question word. `ambiguous` (no new words, but no
+    /// "?" needed): a question word after fillers or a lead-in ("so what is…", "okay, vad är…")
+    /// or starting a later sentence, which may well be a statement ("…. When you arrive, call
+    /// me."), and "do", "can" and the like, which start statements too ("do the dishes").
     static func question(_ original: String, rules: LanguageRules) -> Question {
         if original.contains("?") { return .clear }
         var found = Question.none
-        for sentence in original.split(whereSeparator: { ".!;\n".contains($0) }) {
-            for word in words(String(sentence)) {
-                if rules.questionWords.contains(word) { return .clear }
+        for (index, sentence) in original.split(whereSeparator: { ".!;\n".contains($0) }).enumerated() {
+            for (position, word) in words(String(sentence)).enumerated() {
+                if rules.questionWords.contains(word) {
+                    if index == 0 && position == 0 { return .clear }
+                    found = .ambiguous
+                }
                 if rules.ambiguousQuestionWords.contains(word) { found = .ambiguous }
                 guard rules.fillerSounds.contains(word) || rules.softFillers.contains(word)
                     || rules.leadIns.contains(word) else { break }
