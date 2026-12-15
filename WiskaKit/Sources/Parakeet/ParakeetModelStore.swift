@@ -113,7 +113,12 @@ public final class ParakeetModelStore {
                 Self.log.notice("\(self?.name ?? "model", privacy: .public) model downloaded")
                 self?.onDownloaded?()
             } catch {
-                guard self?.attempt == thisAttempt else { return }   // removed meanwhile
+                guard self?.attempt == thisAttempt else {
+                    // Removed meanwhile: what this attempt wrote late goes, unless a new download
+                    // has filled (or is filling) the same folder since.
+                    if case .notDownloaded = self?.status { try? FileManager.default.removeItem(at: directory) }
+                    return
+                }
                 try? FileManager.default.removeItem(at: directory)
                 if Task.isCancelled || error is CancellationError {
                     self?.status = .notDownloaded

@@ -86,6 +86,17 @@ struct ParakeetModelStoreTests {
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(ParakeetModelStore.completionMarker).path))
     }
 
+    /// Removed while downloading and nothing new started: what the old attempt wrote late goes.
+    @Test func aRemovedDownloadEndingLateLeavesNoFiles() async throws {
+        let store = ParakeetModelStore(directory: dir, downloader: SlowFirstDownloader())
+        store.download()
+        try await Task.sleep(for: .milliseconds(50))
+        store.remove()
+        try await Task.sleep(for: .milliseconds(500))   // the first attempt has ended
+        #expect(store.status == .notDownloaded)
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
+
     @Test func storeLocksFluidAudioOffline() {
         // Review C2: loading must never fall back to downloading.
         ModelHub.offlineMode = false
