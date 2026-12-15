@@ -240,6 +240,11 @@ final class AppModel {
                 settings.noteRecentApp(app)
             }
         }
+        // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        history?.onDelete = { [weak self] deletion in
+            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            lastDictationText = nil
+        }
         // Load Parakeet after any download (also when Settings is closed).
         parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
         hud.savedOrigin = { [weak settings] theme in
@@ -553,6 +558,13 @@ final class AppModel {
 
     func applyRetention() {
         history?.apply(retention: settings.historyRetention)
+    }
+
+    /// Settings → History → "Keep history" changed. Off deletes all history: the copy kept for
+    /// Paste Last goes too (also without a history store). Later dictations are kept again.
+    func retentionChanged() {
+        if settings.historyRetention == .off { lastDictationText = nil }
+        applyRetention()
     }
 
     var onboarding: OnboardingState {
