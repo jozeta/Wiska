@@ -1,6 +1,7 @@
 import Core
 import FluidAudio
 import Foundation
+import Synchronization
 import Testing
 @testable import Parakeet
 
@@ -24,6 +25,24 @@ final class FakeDownloader: ModelDownloader, @unchecked Sendable {
     }
 
     func exists(at directory: URL) -> Bool { installed }
+}
+
+/// The first download takes a while and doesn't stop when cancelled; later ones are quick.
+final class SlowFirstDownloader: ModelDownloader {
+    private let calls = Mutex(0)
+    func download(to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let call = calls.withLock { count in
+            count += 1
+            return count
+        }
+        if call == 1 { await Task.detached { try? await Task.sleep(for: .milliseconds(300)) }.value }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("model".utf8).write(to: directory.appendingPathComponent("part.bin"))
+    }
+
+    func exists(at directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent("part.bin").path)
+    }
 }
 
 @MainActor
@@ -52,6 +71,19 @@ struct ParakeetModelStoreTests {
         // folder it writes — a hardcoded guess broke this once.
         #expect(ParakeetModelStore.defaultDirectory.lastPathComponent == Repo.parakeetV3.folderName)
         #expect(Repo.parakeetV3.folderName == "parakeet-tdt-0.6b-v3")
+    }
+
+    /// Remove, then Download again: when the first attempt ends, it leaves the new download alone.
+    @Test func aRemovedDownloadEndingLateLeavesTheNewOneAlone() async throws {
+        let store = ParakeetModelStore(directory: dir, downloader: SlowFirstDownloader())
+        store.download()
+        try await Task.sleep(for: .milliseconds(50))
+        store.remove()
+        store.download()
+        try await waitWhileDownloading(store)
+        try await Task.sleep(for: .milliseconds(500))   // the first attempt has ended
+        #expect(store.status == .ready)
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(ParakeetModelStore.completionMarker).path))
     }
 
     @Test func storeLocksFluidAudioOffline() {

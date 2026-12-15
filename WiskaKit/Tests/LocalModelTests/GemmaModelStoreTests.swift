@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import LocalModel
 
@@ -10,6 +11,20 @@ struct FakeRepoDownloader: RepoDownloader {
         progress(0.5)
         if fails { throw URLError(.networkConnectionLost) }
         progress(1)
+    }
+}
+
+/// The first download takes a while and doesn't stop when cancelled; later ones are quick.
+final class SlowFirstRepoDownloader: RepoDownloader {
+    private let calls = Mutex(0)
+    func download(to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let call = calls.withLock { count in
+            count += 1
+            return count
+        }
+        if call == 1 { await Task.detached { try? await Task.sleep(for: .milliseconds(300)) }.value }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: directory.appendingPathComponent("config.json"))
     }
 }
 
@@ -54,6 +69,19 @@ struct GemmaModelStoreTests {
         let store = GemmaModelStore(directory: directory, downloader: FakeRepoDownloader(), freeSpace: { nil })
         #expect(store.status == .notDownloaded)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    /// Remove, then Download again: when the first attempt ends, it leaves the new download alone.
+    @Test func aRemovedDownloadEndingLateLeavesTheNewOneAlone() async throws {
+        let store = GemmaModelStore(directory: directory, downloader: SlowFirstRepoDownloader(), freeSpace: { nil })
+        store.download()
+        try await Task.sleep(for: .milliseconds(50))
+        store.remove()
+        store.download()
+        await waitWhileDownloading(store)
+        try await Task.sleep(for: .milliseconds(500))   // the first attempt has ended
+        #expect(store.status == .ready)
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("config.json").path))
     }
 
     @Test func removeDeletesTheModel() async {
