@@ -49,7 +49,7 @@ public final class MicrophoneRecorder: AudioSource {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioError.noInputDevice }
 
-        let converter = try PCMConverter(from: format, to: .speech16kMono)
+        let converter = try PCMConverter(from: format, to: .speech16kMono, downmix: false)   // the mic's own input
         input.installTap(
             onBus: 0, bufferSize: 1_024, format: format,
             block: Self.makeTapBlock(converter: converter, analyzer: SpectrumAnalyzer(), chunks: chunks,

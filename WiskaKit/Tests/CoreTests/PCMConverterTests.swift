@@ -47,4 +47,22 @@ struct PCMConverterTests {
         let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1))).squareRoot()
         #expect(rms > 0.1, "\(rms)")
     }
+
+    /// The live microphone keeps its first input: on an interface with one mic, the other inputs'
+    /// silence and noise must not be averaged in (that halves the level for two inputs).
+    @Test func withoutDownmixTheFirstChannelIsKeptAtFullLevel() throws {
+        let input = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let converter = try PCMConverter(from: input, to: .speech16kMono, downmix: false)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: input, frameCapacity: 48_000))
+        buffer.frameLength = 48_000
+        let left = try #require(buffer.floatChannelData?[0])
+        let right = try #require(buffer.floatChannelData?[1])
+        for i in 0..<48_000 {
+            left[i] = sin(Float(i) * 2 * .pi * 440 / 48_000) * 0.5
+            right[i] = 0
+        }
+        let samples = try converter.convert(buffer).floatSamples
+        let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1))).squareRoot()
+        #expect(rms > 0.3, "\(rms)")   // a 0.5 sine's RMS is ~0.354; mixed with silence it would be ~0.18
+    }
 }

@@ -31,12 +31,14 @@ public final class PCMConverter: @unchecked Sendable {
     private let outputFormat: AVAudioFormat
     private let ratio: Double
 
-    public init(from input: AVAudioFormat, to output: AVAudioFormat) throws {
+    /// `downmix`: mix every channel into a mono output (system audio, stereo files). Off, only the
+    /// first channel is kept: the live microphone, where an interface's other inputs are usually
+    /// empty and would only lower the level and add noise.
+    public init(from input: AVAudioFormat, to output: AVAudioFormat, downmix: Bool = true) throws {
         guard let converter = AVAudioConverter(from: input, to: output) else {
             throw AudioError.unsupportedFormat
         }
-        // Mix every channel into the mono output; without it only the first channel is kept.
-        converter.downmix = true
+        converter.downmix = downmix
         self.converter = converter
         self.outputFormat = output
         self.ratio = output.sampleRate / input.sampleRate
