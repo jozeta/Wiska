@@ -30,6 +30,10 @@ final class AppModel {
                                           name: "speaker")
     /// Records calls and meetings (the Mac's audio and the microphone) for a transcript.
     let meetingRecorder = MeetingRecorder()
+    /// A stopped meeting with no transcript yet (Stop pressed, the window closed, a failure): kept
+    /// for Transcribe Again or Discard, deleted once transcribed and always at quit.
+    let unfinishedMeeting = UnfinishedMeeting()
+    @ObservationIgnored private var quitObserver: (any NSObjectProtocol)?
     /// Which tab the Transcribe window opens on (menu: Transcribe Audio File… or Record Meeting…).
     var transcribeMode = TranscribeMode.file
     enum TranscribeMode: Hashable { case file, meeting }
@@ -263,6 +267,7 @@ final class AppModel {
 
     func start() {
         logLaunch()
+        removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()
         refreshPermissions()
@@ -422,15 +427,32 @@ final class AppModel {
         }
     }
 
-    /// Stops the meeting recording and turns it into a "[0:05] You: …" transcript. The audio is
-    /// deleted afterwards: only the text is kept, and only if the user copies or saves it.
+    /// Stops the meeting recording (or takes the unfinished one) and turns it into a "[0:05] You: …"
+    /// transcript. The audio is deleted once a transcript was made: only the text is kept, and
+    /// only if the user copies or saves it. Cancelled or failed, it stays in `unfinishedMeeting`.
     /// `people`: how many are on the call besides you, when the user says (nil: work it out).
     func finishMeeting(language: LanguageChoice, cleanUp: Bool, identifySpeakers: Bool, people: Int? = nil, writeNotes: Bool,
                        progress: @escaping @MainActor (FileStep, Double) -> Void) async throws -> MeetingResult {
-        guard let recording = try await meetingRecorder.stop() else { return MeetingResult(segments: []) }
-        defer { try? FileManager.default.removeItem(at: recording.folder) }
-        let you = (try? await runBlocking { try AudioFileLoader.samples(from: recording.you) }) ?? []
-        let others = (try? await runBlocking { try AudioFileLoader.samples(from: recording.others) }) ?? []
+        if let recording = try await meetingRecorder.stop() { unfinishedMeeting.keep(recording) }
+        do {
+            return try await unfinishedMeeting.transcribe { recording in
+                try await transcribeMeeting(recording, language: language, cleanUp: cleanUp, identifySpeakers: identifySpeakers,
+                                            people: people, writeNotes: writeNotes, progress: progress)
+            } ?? MeetingResult(segments: [])
+        } catch is CancellationError {
+            Self.log.notice("meeting: transcription stopped; recording kept")
+            throw CancellationError()
+        } catch {
+            Self.log.error("meeting: transcription failed, recording kept: \(Log.summary(error), privacy: .public)")
+            throw error
+        }
+    }
+
+    private func transcribeMeeting(_ recording: MeetingRecorder.Recording, language: LanguageChoice, cleanUp: Bool,
+                                   identifySpeakers: Bool, people: Int?, writeNotes: Bool,
+                                   progress: @escaping @MainActor (FileStep, Double) -> Void) async throws -> MeetingResult {
+        let you = try await runBlocking { try AudioFileLoader.samples(from: recording.you) }
+        let others = try await runBlocking { try AudioFileLoader.samples(from: recording.others) }
         Self.log.notice("meeting: \(String(format: "%.1f", Double(max(you.count, others.count)) / AudioChunk.sampleRate / 60), privacy: .public) min recorded")
         if cleanUp { fileCleaner.prewarm() }
         var turns: [MeetingTurn]?
@@ -440,7 +462,9 @@ final class AppModel {
                 let start = ContinuousClock.now
                 let voices = try await SpeakerDiarizer.segments(in: others, speakers: people)
                     .map { VoiceSegment(speaker: $0.speaker, start: $0.start, end: $0.end) }
-                turns = MeetingTranscription.turns(from: voices, sampleCount: others.count, audio: others)
+                turns = await Task.detached(priority: .userInitiated) {   // scans the call's audio: off the main actor
+                    MeetingTranscription.turns(from: voices, sampleCount: others.count, audio: others)
+                }.value
                 Self.log.notice("meeting: \(Set(voices.map(\.speaker)).count) voices on the call (expected: \(people.map(String.init) ?? "auto", privacy: .public)), \(turns?.count ?? 0) turns, in \(Log.ms(ContinuousClock.now - start), privacy: .public)")
                 if turns?.isEmpty == true { turns = nil }   // nothing found: the call as one speaker
             } catch {
@@ -476,10 +500,24 @@ final class AppModel {
         return MeetingResult(segments: segments, notes: notes)
     }
 
-    /// Throws away a recording in progress.
+    /// Throws away a recording in progress (or one the system stopped).
     func discardMeeting() async {
         if let recording = try? await meetingRecorder.stop() {
             try? FileManager.default.removeItem(at: recording.folder)
+        }
+    }
+
+    /// Recorded calls never outlive Wiska. Left over from a crash or a forced quit, they go now;
+    /// at quit (the menu, a restart, an update) the recording stops and every meeting folder goes.
+    private func removeMeetingRecordingsAtQuit() {
+        let swept = MeetingFolders.sweep()
+        if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.meetingRecorder.abandon()
+                MeetingFolders.sweep()
+            }
         }
     }
 
