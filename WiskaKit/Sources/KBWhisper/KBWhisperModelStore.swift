@@ -1,5 +1,4 @@
 import Core
-import CryptoKit
 import Foundation
 import Observation
 
@@ -133,11 +132,7 @@ public final class KBWhisperModelStore {
     }
 
     public nonisolated static func sha256(of url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while let data = try handle.read(upToCount: 8 << 20), !data.isEmpty { hasher.update(data: data) }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        try FileHash.sha256(of: url)
     }
 
     /// The newest version on Hugging Face: one small request, nothing about the user is sent.

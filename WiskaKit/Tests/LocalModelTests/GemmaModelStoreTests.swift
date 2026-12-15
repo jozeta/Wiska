@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import Testing
@@ -123,5 +124,64 @@ struct DownloadPathTests {
     @Test(arguments: ["../../Library/LaunchAgents/x.plist", "/etc/passwd", "a/../../b", "..", ""])
     func escapingNamesAreRefused(name: String) {
         #expect(throws: (any Error).self) { try HuggingFaceRepoDownloader.destination(for: name, in: directory) }
+    }
+}
+
+/// Each downloaded file is checked against what Hugging Face lists for it: its size, and for
+/// large (LFS) files its SHA-256. A file that doesn't match is deleted and the download fails.
+struct DownloadCheckTests {
+    typealias File = HuggingFaceRepoDownloader.Listing.File
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hf-\(UUID().uuidString)")
+    let contents = Data("weights".utf8)
+    var sha: String { KBSHA.hex(contents) }
+
+    func write() throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("model.safetensors")
+        try contents.write(to: url)
+        return url
+    }
+
+    @Test func theListingsSizesAndChecksumsAreRead() throws {
+        let json = #"""
+        {"sha":"abc","siblings":[{"rfilename":"config.json","size":12},
+         {"rfilename":"model.safetensors","size":7,"lfs":{"sha256":"ff00","size":7}}]}
+        """#
+        let listing = try JSONDecoder().decode(HuggingFaceRepoDownloader.Listing.self, from: Data(json.utf8))
+        #expect(listing.siblings[0].size == 12)
+        #expect(listing.siblings[0].lfs == nil)
+        #expect(listing.siblings[1].lfs?.sha256 == "ff00")
+    }
+
+    @Test func aMatchingFilePasses() async throws {
+        let url = try write()
+        try await HuggingFaceRepoDownloader.verify(File(rfilename: "model.safetensors", size: 7,
+                                                        lfs: .init(sha256: sha, size: 7)), at: url)
+        try await HuggingFaceRepoDownloader.verify(File(rfilename: "config.json", size: 7, lfs: nil), at: url)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func aWrongChecksumIsDeleted() async throws {
+        let url = try write()
+        await #expect(throws: (any Error).self) {
+            try await HuggingFaceRepoDownloader.verify(
+                File(rfilename: "model.safetensors", size: 7, lfs: .init(sha256: String(repeating: "0", count: 64), size: 7)),
+                at: url)
+        }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func aWrongSizeIsDeleted() async throws {
+        let url = try write()
+        await #expect(throws: (any Error).self) {
+            try await HuggingFaceRepoDownloader.verify(File(rfilename: "config.json", size: 8, lfs: nil), at: url)
+        }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+}
+
+enum KBSHA {
+    static func hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
