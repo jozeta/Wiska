@@ -13,6 +13,8 @@ build-release.log
 # --- Baseline: macOS, Claude Code and secrets ---
 ._*
 .claude/settings.local.json
+.claude/worktrees/
+.worktrees/
 .env
 .env.*
 !.env.example
