@@ -69,14 +69,14 @@ public enum CleanupGuard {
         if original.contains("?") { return .clear }
         var found = Question.none
         for (index, sentence) in original.split(whereSeparator: { ".!;\n".contains($0) }).enumerated() {
-            for (position, word) in words(String(sentence)).enumerated() {
+            // Filler sounds ("um", "eh") don't count: "um is it raining" starts with its question.
+            for (position, word) in words(String(sentence)).filter({ !rules.fillerSounds.contains($0) }).enumerated() {
                 if rules.questionWords.contains(word) {
                     if index == 0 && position == 0 { return .clear }
                     found = .ambiguous
                 }
                 if rules.ambiguousQuestionWords.contains(word) { found = .ambiguous }
-                guard rules.fillerSounds.contains(word) || rules.softFillers.contains(word)
-                    || rules.leadIns.contains(word) else { break }
+                guard rules.softFillers.contains(word) || rules.leadIns.contains(word) else { break }
             }
         }
         return found

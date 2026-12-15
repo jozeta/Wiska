@@ -286,6 +286,12 @@ struct CleanupGuardTests {
                                    rules: Language.swedish.rules) == .accept)
     }
 
+    /// A filler sound before the question word doesn't make the question any less clear.
+    @Test func aFillerSoundBeforeAQuestionKeepsItAQuestion() {
+        #expect(CleanupGuard.check(original: "um is it raining", cleaned: "It is raining.", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "uh what time is it", cleaned: "It is noon.", level: .polished) != .accept)
+    }
+
     /// A "?" the recogniser wrote marks a question, whatever word starts it.
     @Test func theOriginalsQuestionMarkMakesAQuestion() {
         #expect(CleanupGuard.check(original: "you are coming to the meeting tomorrow?",
