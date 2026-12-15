@@ -6,6 +6,8 @@ Releases follow the project's git tags. Entries were reconstructed from the comm
 
 ## [Unreleased]
 
+## [1.4.5] - 2026-12-15
+
 - Meetings: a recording is kept until it has been transcribed. Stop, closing the window or a failure no longer lose the call: Transcribe Again or Discard it. Recordings never outlive Wiska (deleted at quit, and leftovers at launch). A capture that stops on its own (display unplugged, permission revoked) is noticed and what was recorded is kept. The two sides of a call stay in step, and a start failure that isn't about permission says so
 - Audio files and a call's sound with several channels are mixed to mono instead of keeping only the first channel (someone on the right channel of an interview is no longer lost)
 - Cleanup safety check: a model may no longer add "not" (or "inte", "nicht"…), answer a spoken question, or replace a question with its answer after "so…"; "do the dishes" and Dutch "zijn" are no longer taken for questions; with the language unknown, words of one language no longer count as numbers or punctuation in another ("to", "komma")

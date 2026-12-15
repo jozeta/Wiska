@@ -6,13 +6,16 @@ Private, on-device dictation for macOS. Hold **fn**, speak, release — your wor
   <img src="docs/images/settings-models.png" width="420" alt="Settings → Models: Parakeet, KB-Whisper and Gemma, downloaded and updated on request">
 </p>
 
-**Version: 1.4.4** · also shown in Settings → Help → About
+**Version: 1.4.5** · also shown in Settings → Help → About
 
-## What's new in 1.4.4
+## What's new in 1.4.5
 
-- Settings → Help shows the app's version (About section).
-- README: shows the current version, a "What's new" section and the screenshots in an HTML grid with captions.
-- SwiftLint clean (`.swiftlint.yml`; naming and size rules off, build folders excluded). CI is waived until GitHub runners have Xcode 27.
+- **Meetings are never lost.** A recording is kept until it has been transcribed: Stop, closing the window or a failure no longer throw the call away — *Transcribe Again* or *Discard* it. Recordings are deleted when Wiska quits, and a capture that stops on its own (a display unplugged) is noticed, keeping what was recorded.
+- **Safer cleanup.** The model can no longer add a "not" (in any language), answer a spoken question, or turn a question into its answer.
+- **Better voice commands.** "Nästa punkt" and "grace period" stay words, punctuation works after a number ("42 full stop"), and "delete last sentence" no longer cuts at "3.5" or "Dr.".
+- **Dictation and models.** fn cancels a dictation waiting for its speech model, and the text is copied instead of pasted if you switched apps meanwhile. Models are never unloaded mid-use, parallel downloads no longer cut each other off, Gemma's files are verified, and a model update keeps your choice of model.
+- **Smaller fixes.** Stereo files and call audio are mixed to mono; Paste Last Dictation forgets deleted history; ⌘V works on Dvorak; unreadable settings files are kept aside, never overwritten.
+- From 1.4.4: the version in Settings → Help, and SwiftLint-clean code.
 
 Older versions: see [CHANGELOG.md](CHANGELOG.md).
 
