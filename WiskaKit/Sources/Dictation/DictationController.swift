@@ -242,6 +242,8 @@ public final class DictationController {
         timeoutTask?.cancel()
         // Keep recording briefly: people release fn on the last syllable (minor b).
         if releaseTail > .zero { try? await Task.sleep(for: releaseTail) }
+        // Cancelled meanwhile (fn tapped while preparing): a newer recording may be running now.
+        guard !Task.isCancelled else { return }
         stopCapture()
         guard let sessionTask else {
             state = .idle   // never stuck on "Transcribing…"
@@ -400,11 +402,12 @@ public final class DictationController {
     private func cancelWaitingForModel() {
         Self.log.notice("cancelled while preparing the speech model")
         cancelArmed = false
+        currentTask?.cancel()
         finishingSession?.cancel()
         finishingSession = nil
-        currentTask?.cancel()
         isCommand = false
-        state = .idle
+        // Still in the release tail: capture is running and the session not yet taken; this stops both.
+        cancelListening()
     }
 
     /// Seconds of audio captured so far in this dictation, for log lines.

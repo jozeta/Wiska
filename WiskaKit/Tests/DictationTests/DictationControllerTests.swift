@@ -753,6 +753,29 @@ struct DictationControllerTests {
         await controller.currentTask?.value
     }
 
+    /// Cancelled during the release tail, before the session is awaited: the old dictation must not
+    /// stop or steal the recording started right after.
+    @Test func cancelDuringTheReleaseTailLeavesTheNextRecordingAlone() async throws {
+        transcriber.isReady = false
+        let controller = makeController(releaseTail: .milliseconds(100))
+        controller.handle(en)
+        controller.handle(.finish)
+        let finishing = controller.currentTask
+        controller.handle(en)
+        controller.handle(.cancel)
+        #expect(controller.state == .idle)
+        transcriber.isReady = true
+        controller.handle(en)
+        await finishing?.value
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(controller.state == .listening)
+        audio.emit([0.7])
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected == ["cleaned: hello world"])
+        #expect(transcriber.session.appended.last == [0.7])
+    }
+
     @Test func appChangedMeanwhileCopiesInsteadOfPasting() async {
         let copier = FakeInjector()
         let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier)
