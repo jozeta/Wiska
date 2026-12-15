@@ -10,11 +10,11 @@ public struct DiarizerDownloader: ModelDownloader {
     public init() {}
 
     public func download(to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        ModelHub.offlineMode = false
-        defer { ModelHub.offlineMode = true }
         // FluidAudio writes into `<parent>/<repo folder>`, i.e. `directory`.
-        _ = try await OfflineDiarizerModels.load(from: directory.deletingLastPathComponent(),
+        _ = try await fluidAudioOnline.withOnline {
+            try await OfflineDiarizerModels.load(from: directory.deletingLastPathComponent(),
                                                  progressHandler: { progress($0.fractionCompleted) })
+        }
     }
 
     public func exists(at directory: URL) -> Bool {

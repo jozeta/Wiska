@@ -11,10 +11,12 @@ public final class SnippetStore {
 
     public private(set) var snippets: [Snippet]
     @ObservationIgnored private let url: URL
+    /// Off when the file there couldn't be read nor moved aside: saving would overwrite it.
+    @ObservationIgnored private let canSave: Bool
 
     public init(url: URL = SnippetStore.defaultURL) {
         self.url = url
-        snippets = Self.load(from: url)
+        (snippets, canSave) = Self.load(from: url)
     }
 
     public func add(_ snippet: Snippet) {
@@ -42,6 +44,10 @@ public final class SnippetStore {
     }
 
     private func save() {
+        guard canSave else {
+            Self.log.error("snippets not saved: snippets.json is unreadable and couldn't be moved aside")
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -52,17 +58,18 @@ public final class SnippetStore {
         }
     }
 
-    private static func load(from url: URL) -> [Snippet] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+    private static func load(from url: URL) -> ([Snippet], canSave: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return ([], true) }
         do {
-            return try JSONDecoder().decode([Snippet].self, from: data)
+            return (try JSONDecoder().decode([Snippet].self, from: Data(contentsOf: url)), true)
         } catch {
             // Never overwrite a file we couldn't read: keep it aside for the user.
-            let aside = url.deletingLastPathComponent().appendingPathComponent("snippets.corrupt.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: url, to: aside)
-            log.error("snippets.json unreadable; moved to snippets.corrupt.json")
-            return []
+            guard UnreadableFile.setAside(url, as: "snippets") != nil else {
+                log.error("snippets.json unreadable and couldn't be moved aside")
+                return ([], false)
+            }
+            log.error("snippets.json unreadable; moved aside")
+            return ([], true)
         }
     }
 }

@@ -210,4 +210,35 @@ struct ModelUpdateCheckerTests {
         source.revision = ModelRevision(sha: "repo9", lastModified: .now, files: source.revision.files)
         #expect(await checker.checkIfDue() == false)
     }
+
+    /// The download hook can tell an update from a first install: an update must not change settings.
+    @Test func downloadHookKnowsItWasAnUpdate() async throws {
+        let store = try installedStore(marker: Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]))
+        let checker = checker(store)
+        let seen = Box<[Bool]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.isUpdating) }
+        await checker.checkNow()
+        checker.downloadUpdate()
+        #expect(checker.isUpdating)
+        for _ in 0..<300 where checker.isUpdating { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [true])
+        #expect(!checker.isUpdating)
+    }
+
+    @Test func aFirstDownloadIsNotAnUpdate() async throws {
+        let store = ParakeetModelStore(directory: dir, downloader: FakeDownloader(installed: true))
+        let checker = checker(store)
+        let seen = Box<[Bool]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.isUpdating) }
+        store.download()
+        for _ in 0..<300 where store.status != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [false])
+    }
+
+    @Test func afterDownloadOnlyAFirstInstallSwitchesTheSetting() {
+        #expect(DownloadedModelAction.after(update: false, inUse: false) == .selectAndLoad)
+        #expect(DownloadedModelAction.after(update: false, inUse: true) == .selectAndLoad)
+        #expect(DownloadedModelAction.after(update: true, inUse: true) == .load)
+        #expect(DownloadedModelAction.after(update: true, inUse: false) == .nothing)
+    }
 }

@@ -74,7 +74,17 @@ final class FakeTranscriber: Transcriber {
     /// Choices that are ready even when `isReady` (everything) is false.
     var readyChoices: [LanguageChoice] = []
     var makeDelay: Duration = .zero
+    /// Holds `makeSession` until `releaseMake()`, ignoring cancellation (like an asset download).
+    var holdMake = false
+    private var makeWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var languages: [LanguageChoice] = []
+
+    func releaseMake() {
+        holdMake = false
+        let waiters = makeWaiters
+        makeWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
 
     func prepare() async throws {}
     func isReady(for choice: LanguageChoice) -> Bool { isReady || readyChoices.contains(choice) }
@@ -82,6 +92,7 @@ final class FakeTranscriber: Transcriber {
     func makeSession(language: LanguageChoice) async throws -> any TranscriptionSession {
         languages.append(language)
         if makeDelay > .zero { try await Task.sleep(for: makeDelay) }
+        if holdMake { await withCheckedContinuation { makeWaiters.append($0) } }
         return sessionOverride ?? session
     }
 }

@@ -18,7 +18,16 @@ public struct HuggingFaceRepoDownloader: RepoDownloader {
     }
 
     struct Listing: Decodable {
-        struct File: Decodable { let rfilename: String; let size: Int? }
+        struct File: Decodable {
+            /// Large files are stored with Git LFS; Hugging Face lists their SHA-256.
+            struct LFS: Decodable {
+                let sha256: String
+                let size: Int?
+            }
+            let rfilename: String
+            let size: Int?
+            let lfs: LFS?
+        }
         let sha: String
         let siblings: [File]
     }
@@ -43,6 +52,7 @@ public struct HuggingFaceRepoDownloader: RepoDownloader {
             try await ProgressDownload.download(from: url, to: destination) { fraction in
                 progress(Double(base) / Double(total) + fraction * Double(size) / Double(total))
             }
+            try await Self.verify(file, at: destination)
             done += file.size ?? 0
             progress(Double(done) / Double(total))
         }
@@ -58,6 +68,25 @@ public struct HuggingFaceRepoDownloader: RepoDownloader {
         let destination = directory.appendingPathComponent(name).standardizedFileURL
         guard destination.path.hasPrefix(base + "/") else { throw URLError(.badURL) }
         return destination
+    }
+
+    /// The downloaded file must be what the listing says: its size, and for LFS files (the
+    /// weights) its SHA-256. One that isn't is deleted, and the download fails.
+    static func verify(_ file: Listing.File, at url: URL) async throws {
+        do {
+            if let expected = file.lfs?.size ?? file.size {
+                let actual = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int
+                guard actual == expected else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            if let expected = file.lfs?.sha256 {
+                // Gigabytes to read: off the caller's thread, like KB-Whisper's check.
+                let actual = try await Task.detached { try FileHash.sha256(of: url) }.value
+                guard actual == expected.lowercased() else { throw CocoaError(.fileReadCorruptFile) }
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 
     static func check(_ response: URLResponse) throws {

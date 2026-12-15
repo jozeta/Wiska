@@ -24,11 +24,19 @@ public enum CleanupGuard {
         // Grammar fixes change words ("buyed" → "bought"): a word near one that was said isn't new.
         let newWords = newWordCount(output, known: inputSet, digitsAllowed: spokeNumbers,
                                     nearWords: grammar ? input : [], repaired: repaired)
-        if Double(newWords) > max(1, maxNewWordShare * Double(output.count)) {
+        // A question gets no new words at all: any is an answer ("…of France? Paris.").
+        let asked = question(original, rules: rules)
+        let allowed = asked == .none ? max(1, maxNewWordShare * Double(output.count)) : 0
+        if Double(newWords) > allowed {
             return .reject("new words")
         }
+        // An added "not" flips the meaning, so it never counts as an allowed new word.
+        let negations = { (words: [String]) in words.filter(rules.negationWords.contains).count }
+        if negations(output) > negations(input) {
+            return .reject("negation added")
+        }
         // A spoken question must stay a question; a statement in its place is an answer.
-        if let first = input.first, rules.questionWords.contains(first), !cleaned.contains("?") {
+        if asked == .clear, !cleaned.contains("?") {
             return .reject("question answered")
         }
 
@@ -48,6 +56,30 @@ public enum CleanupGuard {
         let minimumKept = level == .light ? (grammar ? 0.8 : 1.0) : 0.4
         if Double(kept) / Double(required.count) < minimumKept { return .reject("dropped words") }
         return .accept
+    }
+
+    enum Question { case none, ambiguous, clear }
+
+    /// Whether the dictation asks something. `clear` (the output must keep a "?"): the recogniser
+    /// wrote "?", or the dictation starts with a question word. `ambiguous` (no new words, but no
+    /// "?" needed): a question word after fillers or a lead-in ("so what is…", "okay, vad är…")
+    /// or starting a later sentence, which may well be a statement ("…. When you arrive, call
+    /// me."), and "do", "can" and the like, which start statements too ("do the dishes").
+    static func question(_ original: String, rules: LanguageRules) -> Question {
+        if original.contains("?") { return .clear }
+        var found = Question.none
+        for (index, sentence) in original.split(whereSeparator: { ".!;\n".contains($0) }).enumerated() {
+            // Filler sounds ("um", "eh") don't count: "um is it raining" starts with its question.
+            for (position, word) in words(String(sentence)).filter({ !rules.fillerSounds.contains($0) }).enumerated() {
+                if rules.questionWords.contains(word) {
+                    if index == 0 && position == 0 { return .clear }
+                    found = .ambiguous
+                }
+                if rules.ambiguousQuestionWords.contains(word) { found = .ambiguous }
+                guard rules.softFillers.contains(word) || rules.leadIns.contains(word) else { break }
+            }
+        }
+        return found
     }
 
     /// Words a grammar fix turns into each other: "a"/"an", "has"/"have", "buyed"/"bought".

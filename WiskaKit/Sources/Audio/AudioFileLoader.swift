@@ -17,6 +17,7 @@ public enum AudioFileLoader {
         guard let converter = AVAudioConverter(from: input, to: .speech16kMono),
               let output = AVAudioPCMBuffer(pcmFormat: .speech16kMono, frameCapacity: AVAudioFrameCount(AudioChunk.sampleRate))
         else { throw AudioError.unsupportedFormat }
+        converter.downmix = true   // every channel into the mono output, not just the first
         let block = AVAudioFrameCount(input.sampleRate)   // a second at a time
         var samples: [Float] = []
         samples.reserveCapacity(Int(Double(file.length) / input.sampleRate * AudioChunk.sampleRate) + 1_024)

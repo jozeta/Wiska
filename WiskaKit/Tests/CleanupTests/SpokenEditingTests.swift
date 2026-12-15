@@ -48,6 +48,109 @@ struct SpokenEditingTests {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
+    // "punkt", "period", "point" and "punt" are nouns too: mid-sentence, or after a word that
+    // makes them part of a noun phrase ("grace period", "nästa punkt"), they stay words.
+    @Test(arguments: [
+        (Language.english, "Let's extend the grace period", "Let's extend the grace period"),
+        (.english, "We are in the billing period", "We are in the billing period"),
+        (.english, "It happened over a long time period", "It happened over a long time period"),
+        (.english, "See you tomorrow period", "See you tomorrow."),
+        (.swedish, "Nästa punkt på agendan är budgeten", "Nästa punkt på agendan är budgeten"),
+        (.swedish, "Det är en viktig punkt i mötet", "Det är en viktig punkt i mötet"),
+        (.swedish, "Vi går vidare till nästa punkt", "Vi går vidare till nästa punkt"),
+        (.swedish, "Vi ses imorgon punkt", "Vi ses imorgon."),
+        (.swedish, "Hej punkt hur mår du frågetecken", "Hej. Hur mår du?"),
+        (.german, "Das ist ein wichtiger Punkt", "Das ist ein wichtiger Punkt"),
+        (.german, "Wir sehen uns morgen Punkt", "Wir sehen uns morgen."),
+        (.french, "C'est un bon point", "C'est un bon point"),
+        (.french, "À demain point", "À demain."),
+        (.dutch, "Dat is een belangrijk punt", "Dat is een belangrijk punt"),
+        (.dutch, "Tot morgen punt", "Tot morgen."),
+    ])
+    func nounMarksStayWordsInNounPhrases(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    /// With the language unknown (merged rules) noun phrases stay words too.
+    @Test func nounPhrasesStayWordsWithMergedRules() {
+        let rules = LanguageRules.merged([.english, .swedish])
+        #expect(VoiceCommands.apply("Let's extend the grace period", rules: rules) == "Let's extend the grace period")
+        #expect(VoiceCommands.apply("Vi går vidare till nästa punkt", rules: rules) == "Vi går vidare till nästa punkt")
+    }
+
+    // Words that often end a sentence don't keep a spoken full stop a word.
+    @Test(arguments: [
+        (Language.english, "Wait a second period", "Wait a second."),
+        (.english, "It's about time period", "It's about time."),
+        (.french, "C'est bon point", "C'est bon."),
+        (.dutch, "Dat is goed punt", "Dat is goed."),
+        (.swedish, "Hon är stark punkt vi går", "Hon är stark. Vi går"),
+    ])
+    func aFullStopAfterAWordThatEndsSentences(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // A number before a mark is a decimal only for comma/point with a number after it too.
+    @Test(arguments: [
+        (Language.english, "The total is 42 full stop", "The total is 42."),
+        (.english, "Can we meet at 5 question mark", "Can we meet at 5?"),
+        (.english, "Meet me at 10 comma then lunch", "Meet me at 10, then lunch"),
+        (.swedish, "Det kostar 3 komma 5 kronor", "Det kostar 3 komma 5 kronor"),
+        (.swedish, "Vi ses klockan 5 frågetecken", "Vi ses klockan 5?"),
+        (.swedish, "Summan är 42 kommatecken sedan lunch", "Summan är 42, sedan lunch"),
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3 Komma 5 Euro"),
+        (.german, "Wir treffen uns um 5 Fragezeichen", "Wir treffen uns um 5?"),
+        (.german, "Es sind 42 Komma dann Mittag", "Es sind 42, dann Mittag"),
+        (.french, "Le total est 42 point final", "Le total est 42."),
+        (.french, "On se voit à 5 point d'interrogation", "On se voit à 5?"),
+        (.spanish, "El total es 42 punto final", "El total es 42."),
+        (.spanish, "Nos vemos a las 5 signo de interrogación", "Nos vemos a las 5?"),
+        (.italian, "Il totale è 42 punto fermo", "Il totale è 42."),
+        (.italian, "Ci vediamo alle 5 punto interrogativo", "Ci vediamo alle 5?"),
+        (.portuguese, "O total é 42 ponto final", "O total é 42."),
+        (.portuguese, "Até às 5 ponto de interrogação", "Até às 5?"),
+        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3 komma 5 kroner"),
+        (.danish, "Summen er 42 punktum", "Summen er 42."),
+        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3 komma 5 euro"),
+        (.dutch, "Zien we elkaar om 5 vraagteken", "Zien we elkaar om 5?"),
+    ])
+    func marksAfterNumbers(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // A sentence starts after .!? followed by a space, not inside a decimal or an abbreviation.
+    @Test(arguments: [
+        (Language.english, "I like cats. It costs 3.5 dollars. Delete last sentence.", "I like cats."),
+        (.english, "I like cats. Call Dr. Smith today. Delete last sentence.", "I like cats."),
+        (.english, "I like cats. Bring fruit, e.g. apples. Undo that", "I like cats."),
+        (.english, "I like cats, dogs etc. I hate fish. Delete last sentence.", "I like cats, dogs etc."),
+        (.english, "Line one\nIt costs 3.5 dollars. Undo that", "Line one\n"),
+        (.swedish, "Jag gillar katter. Köp frukt, t.ex. äpplen. Radera sista meningen.", "Jag gillar katter."),
+        (.swedish, "Jag gillar katter. Det kostar 3.5 kronor. Ångra det", "Jag gillar katter."),
+        (.german, "Ich mag Katzen. Ruf Hr. Müller an. Letzten Satz löschen.", "Ich mag Katzen."),
+        (.german, "Ich mag Katzen. Kauf Obst, z.B. Äpfel. Mach das rückgängig", "Ich mag Katzen."),
+        (.french, "J'aime les chats. Ça coûte 3.5 euros. Supprime la dernière phrase.", "J'aime les chats."),
+        (.spanish, "Me gustan los gatos. Llama al Sr. García. Borra la última frase.", "Me gustan los gatos."),
+        (.italian, "Mi piacciono i gatti. Costa 3.5 euro. Annulla quello", "Mi piacciono i gatti."),
+        (.portuguese, "Gosto de gatos. Liga ao Dr. Silva. Apaga a última frase.", "Gosto de gatos."),
+        (.danish, "Jeg kan lide katte. Køb frugt, f.eks. æbler. Slet sidste sætning.", "Jeg kan lide katte."),
+        (.dutch, "Ik hou van katten. Koop fruit, bijv. appels. Verwijder laatste zin.", "Ik hou van katten."),
+    ])
+    func sentenceDeletionSkipsDecimalsAndAbbreviations(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // Speech engines may write a typographic apostrophe.
+    @Test(arguments: [
+        (Language.french, "Bonjour virgule ça va point d’interrogation", "Bonjour, ça va?"),
+        (.french, "Super point d’exclamation", "Super!"),
+        (.italian, "Ciao. Non mi piace. Cancella l’ultima frase.", "Ciao."),
+        (.italian, "Ciao. Non mi piace. Cancella l'ultima frase.", "Ciao."),
+    ])
+    func typographicApostrophesMatch(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
     @Test func everyLanguageHasMarksAndSentenceDeletion() {
         for language in Language.allCases {
             #expect(language.rules.spokenMarks.count >= 6, "\(language)")

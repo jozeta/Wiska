@@ -8,6 +8,20 @@ public struct HistoryItem: Identifiable, Sendable, Equatable {
     public let record: DictationRecord
 }
 
+/// What a deletion took away, so anything that remembers a dictation elsewhere can forget it too.
+public enum HistoryDeletion: Equatable, Sendable {
+    case all
+    case entries(finalTexts: [String])
+
+    /// Whether a dictation with this text went with it.
+    public func removes(_ text: String) -> Bool {
+        switch self {
+        case .all: true
+        case .entries(let texts): texts.contains(text)
+        }
+    }
+}
+
 /// Private, local dictation history. Failures are logged and never affect dictation.
 @MainActor @Observable
 public final class HistoryStore {
@@ -19,6 +33,8 @@ public final class HistoryStore {
 
     /// Bumped on every change so SwiftUI views re-query.
     public private(set) var revision = 0
+    /// Called after entries are deleted: by the user, Delete All, or retention.
+    @ObservationIgnored public var onDelete: (@MainActor (HistoryDeletion) -> Void)?
     @ObservationIgnored private let container: ModelContainer
     private var context: ModelContext { container.mainContext }
 
@@ -74,15 +90,19 @@ public final class HistoryStore {
         var descriptor = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.persistentModelID == id })
         descriptor.fetchLimit = 1
         guard let entry = try? context.fetch(descriptor).first else { return }
+        let text = entry.finalText
         context.delete(entry)
         save()
+        onDelete?(.entries(finalTexts: [text]))
     }
 
     public func deleteAll() {
+        let hadEntries = ((try? context.fetchCount(FetchDescriptor<HistoryEntry>())) ?? 1) > 0
         do { try context.delete(model: HistoryEntry.self) } catch {
             Self.log.error("could not clear history: \(error.localizedDescription, privacy: .public)")
         }
         save()
+        if hadEntries { onDelete?(.all) }
     }
 
     /// Deletes entries the retention setting no longer allows (all of them for `.off`).
@@ -92,8 +112,10 @@ public final class HistoryStore {
         let descriptor = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.date < cutoff })
         let expired = (try? context.fetch(descriptor)) ?? []
         guard !expired.isEmpty else { return }   // runs every minute: don't redraw for nothing
+        let texts = expired.map(\.finalText)
         for entry in expired { context.delete(entry) }
         save()
+        onDelete?(.entries(finalTexts: texts))
     }
 
     private func save() {

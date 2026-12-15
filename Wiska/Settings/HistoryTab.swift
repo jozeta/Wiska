@@ -13,7 +13,7 @@ struct HistoryTab: View {
                 Picker("Keep history", selection: $settings.historyRetention) {
                     ForEach(HistoryRetention.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
-                .onChange(of: settings.historyRetention) { model.applyRetention() }
+                .onChange(of: settings.historyRetention) { model.retentionChanged() }
                 Text("Stored only on this Mac. Off deletes all history immediately.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Open History…") { HistoryWindow.open(openWindow) }

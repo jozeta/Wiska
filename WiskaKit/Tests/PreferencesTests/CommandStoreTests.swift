@@ -61,6 +61,19 @@ struct CommandStoreTests {
         #expect(CommandStore(url: url).setAsideFile == nil)   // a readable file: nothing to report
     }
 
+    /// A file that couldn't be read or moved aside is never saved over by a later edit.
+    @Test func unmovableCorruptFileIsNeverOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("commands-\(UUID().uuidString)")
+        let url = dir.appendingPathComponent("commands.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{not json".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        let store = CommandStore(url: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        store.add(SavedCommand(phrases: ["swedish"], instruction: "Translate to Swedish."))
+        #expect(try String(contentsOf: url, encoding: .utf8) == "{not json")
+    }
+
     /// Closing the tab removes every abandoned command with one save.
     @Test func removeEmptyRemovesAllAtOnce() {
         let store = CommandStore(url: url)

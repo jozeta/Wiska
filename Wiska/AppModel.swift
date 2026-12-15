@@ -30,6 +30,10 @@ final class AppModel {
                                           name: "speaker")
     /// Records calls and meetings (the Mac's audio and the microphone) for a transcript.
     let meetingRecorder = MeetingRecorder()
+    /// A stopped meeting with no transcript yet (Stop pressed, the window closed, a failure): kept
+    /// for Transcribe Again or Discard, deleted once transcribed and always at quit.
+    let unfinishedMeeting = UnfinishedMeeting()
+    @ObservationIgnored private var quitObserver: (any NSObjectProtocol)?
     /// Which tab the Transcribe window opens on (menu: Transcribe Audio File… or Record Meeting…).
     var transcribeMode = TranscribeMode.file
     enum TranscribeMode: Hashable { case file, meeting }
@@ -166,7 +170,10 @@ final class AppModel {
             editor: SwitchingEditor(choice: { settings.languageModel }, apple: appleEditor, local: localEditor,
                                     appleAvailable: { rewriter.isAvailable }, localAvailable: { gemma.isAvailable }),
             commands: { commandStore.commands },
-            isSecureInput: { IsSecureEventInputEnabled() }
+            isSecureInput: { IsSecureEventInputEnabled() },
+            // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
+            frontmostApp: { FrontApp.bundleID() },
+            copier: ClipboardCopier()
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -179,10 +186,13 @@ final class AppModel {
         self.appleEditor = appleEditor
         self.localRewriter = localRewriter
         self.localEditor = localEditor
-        // A finished download is what the user asked for: use it, and load it now.
+        // A first download is what the user asked for: use it, and load it now. An update keeps
+        // the user's choice and only reloads the model if it's in use.
         kbWhisperStore.onDownloaded = { [weak self] in
-            self?.settings.useKBWhisper = true
-            self?.kbWhisper.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
+            if action == .selectAndLoad { settings.useKBWhisper = true }
+            if action != .nothing { kbWhisper.prepare() }
         }
         // A download that failed, was cancelled or had no room: Gemma isn't there, so back to Apple.
         gemmaStore.onDownloadEnded = { [weak self] in
@@ -190,12 +200,16 @@ final class AppModel {
             settings.languageModel = .apple
         }
         gemmaStore.onDownloaded = { [weak self] in
-            self?.settings.languageModel = .gemma
-            self?.gemma.prepare()
+            guard let self else { return }
+            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
+                                                     inUse: settings.languageModel == .gemma)
+            if action == .selectAndLoad { settings.languageModel = .gemma }
+            if action != .nothing { gemma.prepare() }
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
-            let finishedCopy = state == .idle && dictationState == .injecting && settings.outputMode == .clipboard
+            let finishedCopy = state == .idle && dictationState == .injecting
+                && (settings.outputMode == .clipboard || controller.copiedInsteadOfPasting)
             // A new dictation: the last one's correction watch ends now.
             if state == .listening && dictationState != .listening { correctionWatcher.finish() }
             if dictationState != state { dictationState = state }
@@ -207,7 +221,11 @@ final class AppModel {
             hud.show(hudContent(for: state, audio: audio),
                      hideAfter: Date() < holdHideUntil ? .milliseconds(450) : .zero)
             // Copy-only: nothing appeared in the app, so say where the text went.
-            if finishedCopy { flash("Copied — press ⌘V to paste", for: .milliseconds(1_500)) }
+            if finishedCopy {
+                let text = controller.copiedInsteadOfPasting ? "App changed — copied, press ⌘V to paste"
+                                                             : "Copied — press ⌘V to paste"
+                flash(text, for: .milliseconds(controller.copiedInsteadOfPasting ? 2_500 : 1_500))
+            }
         }
         controller.onLanguageDetected = { [weak self] language in
             guard let self else { return }
@@ -225,6 +243,11 @@ final class AppModel {
             if !record.finalText.isEmpty, let app = record.appBundleID, app != Bundle.main.bundleIdentifier {
                 settings.noteRecentApp(app)
             }
+        }
+        // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        history?.onDelete = { [weak self] deletion in
+            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
         parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
@@ -263,6 +286,7 @@ final class AppModel {
 
     func start() {
         logLaunch()
+        removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()
         refreshPermissions()
@@ -422,15 +446,32 @@ final class AppModel {
         }
     }
 
-    /// Stops the meeting recording and turns it into a "[0:05] You: …" transcript. The audio is
-    /// deleted afterwards: only the text is kept, and only if the user copies or saves it.
+    /// Stops the meeting recording (or takes the unfinished one) and turns it into a "[0:05] You: …"
+    /// transcript. The audio is deleted once a transcript was made: only the text is kept, and
+    /// only if the user copies or saves it. Cancelled or failed, it stays in `unfinishedMeeting`.
     /// `people`: how many are on the call besides you, when the user says (nil: work it out).
     func finishMeeting(language: LanguageChoice, cleanUp: Bool, identifySpeakers: Bool, people: Int? = nil, writeNotes: Bool,
                        progress: @escaping @MainActor (FileStep, Double) -> Void) async throws -> MeetingResult {
-        guard let recording = try await meetingRecorder.stop() else { return MeetingResult(segments: []) }
-        defer { try? FileManager.default.removeItem(at: recording.folder) }
-        let you = (try? await runBlocking { try AudioFileLoader.samples(from: recording.you) }) ?? []
-        let others = (try? await runBlocking { try AudioFileLoader.samples(from: recording.others) }) ?? []
+        if let recording = try await meetingRecorder.stop() { unfinishedMeeting.keep(recording) }
+        do {
+            return try await unfinishedMeeting.transcribe { recording in
+                try await transcribeMeeting(recording, language: language, cleanUp: cleanUp, identifySpeakers: identifySpeakers,
+                                            people: people, writeNotes: writeNotes, progress: progress)
+            } ?? MeetingResult(segments: [])
+        } catch is CancellationError {
+            Self.log.notice("meeting: transcription stopped; recording kept")
+            throw CancellationError()
+        } catch {
+            Self.log.error("meeting: transcription failed, recording kept: \(Log.summary(error), privacy: .public)")
+            throw error
+        }
+    }
+
+    private func transcribeMeeting(_ recording: MeetingRecorder.Recording, language: LanguageChoice, cleanUp: Bool,
+                                   identifySpeakers: Bool, people: Int?, writeNotes: Bool,
+                                   progress: @escaping @MainActor (FileStep, Double) -> Void) async throws -> MeetingResult {
+        let you = try await runBlocking { try AudioFileLoader.samples(from: recording.you) }
+        let others = try await runBlocking { try AudioFileLoader.samples(from: recording.others) }
         Self.log.notice("meeting: \(String(format: "%.1f", Double(max(you.count, others.count)) / AudioChunk.sampleRate / 60), privacy: .public) min recorded")
         if cleanUp { fileCleaner.prewarm() }
         var turns: [MeetingTurn]?
@@ -440,7 +481,9 @@ final class AppModel {
                 let start = ContinuousClock.now
                 let voices = try await SpeakerDiarizer.segments(in: others, speakers: people)
                     .map { VoiceSegment(speaker: $0.speaker, start: $0.start, end: $0.end) }
-                turns = MeetingTranscription.turns(from: voices, sampleCount: others.count, audio: others)
+                turns = await Task.detached(priority: .userInitiated) {   // scans the call's audio: off the main actor
+                    MeetingTranscription.turns(from: voices, sampleCount: others.count, audio: others)
+                }.value
                 Self.log.notice("meeting: \(Set(voices.map(\.speaker)).count) voices on the call (expected: \(people.map(String.init) ?? "auto", privacy: .public)), \(turns?.count ?? 0) turns, in \(Log.ms(ContinuousClock.now - start), privacy: .public)")
                 if turns?.isEmpty == true { turns = nil }   // nothing found: the call as one speaker
             } catch {
@@ -476,10 +519,24 @@ final class AppModel {
         return MeetingResult(segments: segments, notes: notes)
     }
 
-    /// Throws away a recording in progress.
+    /// Throws away a recording in progress (or one the system stopped).
     func discardMeeting() async {
         if let recording = try? await meetingRecorder.stop() {
             try? FileManager.default.removeItem(at: recording.folder)
+        }
+    }
+
+    /// Recorded calls never outlive Wiska. Left over from a crash or a forced quit, they go now;
+    /// at quit (the menu, a restart, an update) the recording stops and every meeting folder goes.
+    private func removeMeetingRecordingsAtQuit() {
+        let swept = MeetingFolders.sweep()
+        if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.meetingRecorder.abandon()
+                MeetingFolders.sweep()
+            }
         }
     }
 
@@ -539,6 +596,13 @@ final class AppModel {
 
     func applyRetention() {
         history?.apply(retention: settings.historyRetention)
+    }
+
+    /// Settings → History → "Keep history" changed. Off deletes all history: the copy kept for
+    /// Paste Last goes too (also without a history store). Later dictations are kept again.
+    func retentionChanged() {
+        if settings.historyRetention == .off { lastDictationText = nil }
+        applyRetention()
     }
 
     var onboarding: OnboardingState {

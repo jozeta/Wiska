@@ -70,13 +70,19 @@ public enum MeetingTranscription {
                            every seconds: Double = 10, searching window: Double = 3,
                            session: @MainActor (Speaker) async throws -> any TranscriptionSession,
                            progress: @MainActor (Double) -> Void) async throws -> [MeetingSegment] {
-        let (you, removed) = withoutBleed(you, call: others)
-        if removed > 0 {
-            log.notice("meeting: \(Double(removed) / AudioChunk.sampleRate, format: .fixed(precision: 1), privacy: .public) s of the call's sound left out of the microphone")
+        // Scanning an hour of audio takes a while: off the main actor, so the fn key stays responsive.
+        let prepared = await Task.detached(priority: .userInitiated) {
+            let (you, removed) = withoutBleed(you, call: others)
+            return (you: you, removed: removed, yours: pieces(you, every: seconds, searching: window),
+                    theirs: othersTurns == nil ? pieces(others, every: seconds, searching: window) : [])
+        }.value
+        let you = prepared.you
+        if prepared.removed > 0 {
+            log.notice("meeting: \(Double(prepared.removed) / AudioChunk.sampleRate, format: .fixed(precision: 1), privacy: .public) s of the call's sound left out of the microphone")
         }
-        let yours = pieces(you, every: seconds, searching: window).map { (Speaker.you, you, $0, Speaker?.none) }
+        let yours = prepared.yours.map { (Speaker.you, you, $0, Speaker?.none) }
         let theirs = othersTurns.map { $0.map { ($0.speaker, others, $0.range, $0.over) } }
-            ?? pieces(others, every: seconds, searching: window).map { (Speaker.others, others, $0, Speaker?.none) }
+            ?? prepared.theirs.map { (Speaker.others, others, $0, Speaker?.none) }
         let work = yours + theirs
         var segments: [MeetingSegment] = []
         progress(0)
