@@ -14,10 +14,10 @@ public struct FluidAudioDownloader: ModelDownloader {
     public init() {}
 
     public func download(to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        ModelHub.offlineMode = false
-        defer { ModelHub.offlineMode = true }
-        _ = try await AsrModels.download(to: directory, version: .v3,
+        _ = try await fluidAudioOnline.withOnline {
+            try await AsrModels.download(to: directory, version: .v3,
                                          progressHandler: { progress($0.fractionCompleted) })
+        }
     }
 
     public func exists(at directory: URL) -> Bool {
@@ -63,8 +63,9 @@ public final class ParakeetModelStore {
     public init(directory: URL = ParakeetModelStore.defaultDirectory,
                 downloader: any ModelDownloader = FluidAudioDownloader(), name: String = "parakeet") {
         self.name = name
-        // Loading must never fall back to downloading (review C2).
-        ModelHub.offlineMode = true
+        // Loading must never fall back to downloading (review C2); a download running in
+        // another store keeps the network until it ends.
+        fluidAudioOnline.lockOffline()
         self.directory = directory
         self.downloader = downloader
         let marker = directory.appendingPathComponent(Self.completionMarker)
