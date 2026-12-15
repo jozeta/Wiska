@@ -25,10 +25,11 @@ public enum VoiceCommands {
     }
 
     /// Whole-word, case-insensitive alternation; words may be separated by spaces or commas.
+    /// An apostrophe also matches the typographic one ("point d’interrogation").
     private static func pattern(_ phrases: [String]) -> String {
         let alternatives = phrases.map { phrase in
             phrase.split(separator: " ")
-                .map { NSRegularExpression.escapedPattern(for: String($0)) }
+                .map { NSRegularExpression.escapedPattern(for: String($0)).replacingOccurrences(of: "'", with: "['’]") }
                 .joined(separator: "[\\s,]+")
         }
         return "\\b(?:" + alternatives.joined(separator: "|") + ")\\b"
@@ -61,12 +62,46 @@ public enum VoiceCommands {
             let before = result[..<command.lowerBound]
             // The sentence's own closing mark isn't its start: skip it, then find the one before.
             let body = before.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".!?")))
-            let start = body.lastIndex { ".!?\n".contains($0) }.map { body.index(after: $0) } ?? body.startIndex
+            let start = sentenceStart(in: body)
             let kept = String(body[..<start]).trimmingCharacters(in: .whitespaces)
             let rest = String(result[command.upperBound...]).trimmingCharacters(in: .whitespaces)
             result = [kept, rest].filter { !$0.isEmpty }.joined(separator: " ")
         }
         return result
+    }
+
+    /// Common abbreviations in the supported languages whose final dot doesn't end a sentence.
+    /// Ones that often end a sentence ("etc.", "m.m.", "ecc.") are left out on purpose.
+    private static let abbreviations: Set<String> = [
+        "dr.", "mr.", "mrs.", "ms.", "st.", "e.g.", "i.e.", "vs.", "prof.",   // English
+        "bl.a.", "t.ex.", "d.v.s.", "dvs.", "s.k.", "resp.",                  // Swedish
+        "z.b.", "hr.", "fr.", "bzw.", "d.h.", "u.a.", "ca.",                  // German
+        "m.", "mme.", "mlle.", "cf.",                                         // French
+        "sr.", "sra.", "srta.", "dra.", "ud.", "p.ej.",                       // Spanish
+        "sig.", "dott.", "es.",                                               // Italian
+        "srs.", "exa.", "p.ex.",                                              // Portuguese
+        "f.eks.", "hhv.", "evt.",                                             // Danish
+        "dhr.", "mevr.", "bijv.", "o.a.", "d.w.z.",                           // Dutch
+    ]
+
+    /// Where the last sentence in `body` starts: after the last newline, or after a .!? that is
+    /// followed by whitespace and doesn't close an abbreviation ("3.5", "Dr. Smith" don't count).
+    private static func sentenceStart(in body: String) -> String.Index {
+        var index = body.endIndex
+        while index > body.startIndex {
+            let current = body.index(before: index)
+            defer { index = current }
+            let character = body[current]
+            if character == "\n" { return index }
+            guard ".!?".contains(character), index < body.endIndex, body[index].isWhitespace else { continue }
+            if character == "." {
+                let wordStart = body[..<current].lastIndex(where: \.isWhitespace).map(body.index(after:)) ?? body.startIndex
+                let word = body[wordStart...current].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "(\"'“‘«"))
+                if abbreviations.contains(word) { continue }
+            }
+            return index
+        }
+        return body.startIndex
     }
 
     /// "Hello comma how are you question mark" → "Hello, how are you?". Longer phrases first
@@ -76,12 +111,13 @@ public enum VoiceCommands {
         let ordered = marks.flatMap { mark in mark.phrases.map { (phrase: $0, mark: mark) } }
             .sorted { $0.phrase.count > $1.phrase.count }
         for (phrase, mark) in ordered {
-            for range in commandMatches([phrase], in: result, blockedAfter: mark.isNoun ? determiners : []).reversed() {
+            let blocked = (mark.isNoun ? determiners : []).union(mark.proseAfter)
+            for range in commandMatches([phrase], in: result, blockedAfter: blocked).reversed() {
                 let atEnd = range.upperBound == result.endIndex
                 if mark.onlyAtEnd && !atEnd { continue }
-                // A number before it: a decimal comma or point ("drei Komma fünf"), not a mark.
-                let previous = result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last
-                if let previous, previous.allSatisfy(\.isNumber) { continue }
+                // A comma or point between two numbers is a decimal ("3 Komma 5"), not a mark.
+                if ",.".contains(mark.mark), isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
+                   isNumber(result[range.upperBound...].split(whereSeparator: \.isWhitespace).first) { continue }
                 let after = result[range.upperBound...]
                 var next = String(after)
                 if ".?!".contains(mark.mark), let first = next.first, first.isLetter {
@@ -91,6 +127,11 @@ public enum VoiceCommands {
             }
         }
         return result
+    }
+
+    private static func isNumber(_ word: Substring?) -> Bool {
+        guard let word, !word.isEmpty else { return false }
+        return word.allSatisfy(\.isNumber)
     }
 
     private static func replace(_ phrases: [String], in text: String, with replacement: String,
