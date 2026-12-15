@@ -19,6 +19,25 @@ struct UnfinishedMeetingTests {
         FileManager.default.fileExists(atPath: recording.folder.path)
     }
 
+    /// Cancelled while transcribing (the window closed), a transcript that still comes back has
+    /// nobody to go to: the recording is kept.
+    @Test func aCancelledTranscriptionKeepsTheRecordingEvenIfItFinishes() async throws {
+        let pending = UnfinishedMeeting()
+        let recording = try recording()
+        pending.keep(recording)
+        let task = Task { @MainActor in
+            try await pending.transcribe { _ in
+                await Task.detached { try? await Task.sleep(for: .milliseconds(100)) }.value   // ignores the cancel
+                return 1
+            }
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(exists(recording))
+        #expect(pending.recording?.folder == recording.folder)
+        pending.discard()
+    }
+
     @Test func nothingPendingRunsNothing() async throws {
         let pending = UnfinishedMeeting()
         var ran = false

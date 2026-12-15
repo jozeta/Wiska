@@ -25,6 +25,9 @@ public final class UnfinishedMeeting {
     public func transcribe<T>(_ work: (MeetingRecorder.Recording) async throws -> T) async throws -> T? {
         guard let recording else { return nil }
         let result = try await work(recording)
+        // Cancelled meanwhile (the window closed): a result that came back anyway has nobody to
+        // go to, so the recording stays for another try.
+        try Task.checkCancellation()
         if self.recording?.folder == recording.folder { self.recording = nil }
         remove(recording)
         return result
