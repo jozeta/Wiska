@@ -23,6 +23,23 @@ public struct LanguageRules: Sendable, Equatable {
     public var spokenMarks: [SpokenMark] = []
     /// Removes the sentence said before it ("delete last sentence", "undo that").
     public var deleteSentence: [String] = []
+    /// Words that negate ("not", "inte"; "can't" splits into "can" and "t"). A rewrite that
+    /// adds one flips the meaning.
+    public var negationWords: Set<String> = []
+    /// Words said before a question ("so what is…", "så vad…").
+    public var leadIns: Set<String> = []
+    /// Start statements as often as questions ("do the dishes", "zijn auto"): a question only
+    /// when it reads as one.
+    public var ambiguousQuestionWords: Set<String> = []
+    /// Everyday words that are a number or a spoken mark in another language
+    /// ("komma" is Swedish for "come", English "fire" is Danish for "four").
+    public var otherWords: Set<String> = []
+
+    /// Words that are ordinary prose in this language.
+    var ordinaryWords: Set<String> {
+        questionWords.union(ambiguousQuestionWords).union(determiners).union(infinitiveMarkers)
+            .union(softFillers).union(legitimateRepeats).union(negationWords).union(leadIns).union(otherWords)
+    }
 
     public init(fillerSounds: Set<String>, softFillers: Set<String>, fillerPhrases: [[String]],
                 questionWords: Set<String>, numberWords: Set<String>,
@@ -62,10 +79,25 @@ public struct LanguageRules: Sendable, Equatable {
             all.legitimateRepeats.formUnion(rules.legitimateRepeats)
             all.spokenMarks += rules.spokenMarks
             all.deleteSentence += rules.deleteSentence
+            all.negationWords.formUnion(rules.negationWords)
+            all.leadIns.formUnion(rules.leadIns)
+            all.ambiguousQuestionWords.formUnion(rules.ambiguousQuestionWords)
+            all.otherWords.formUnion(rules.otherWords)
         }
         // A filler sound in one language can be a real word in another (English "um" is
         // Portuguese "a"): when the language is unknown, keep the word.
         all.fillerSounds.subtract(all.questionWords.union(all.numberWords).union(all.determiners))
+        // Likewise a number or a spoken mark (Danish "to", "komma") that is an ordinary word in
+        // another of the languages (English "to", Swedish "komma") stays a word.
+        let ordinary = languages.map(\.rules).reduce(into: Set<String>()) { ordinary, rules in
+            ordinary.formUnion(rules.ordinaryWords.subtracting(rules.numberWords)
+                .subtracting(rules.spokenMarks.flatMap(\.phrases)))
+        }
+        all.numberWords.subtract(ordinary)
+        all.spokenMarks = all.spokenMarks.compactMap { mark in
+            let phrases = mark.phrases.filter { !ordinary.contains($0) }
+            return phrases.isEmpty ? nil : SpokenMark(phrases, mark.mark, onlyAtEnd: mark.onlyAtEnd, isNoun: mark.isNoun)
+        }
         return all
     }
 
@@ -80,7 +112,59 @@ extension Language {
         rules.numberWords.formUnion(formatRules.numberExtras)
         rules.spokenMarks = spokenMarks
         rules.deleteSentence = deleteSentencePhrases
+        rules.negationWords = negations
+        rules.leadIns = leadIns
+        rules.ambiguousQuestionWords = ambiguousQuestionWords
+        rules.otherWords = otherWords
         return rules
+    }
+
+    private var negations: Set<String> {
+        switch self {
+        case .english: ["not", "t", "no", "never", "nor", "neither", "none", "nobody", "nothing", "nowhere",
+                        "cannot", "dont", "cant", "wont", "isnt", "arent", "doesnt", "didnt", "wasnt", "werent",
+                        "couldnt", "shouldnt", "wouldnt", "hasnt", "havent", "hadnt", "aint"]
+        case .swedish: ["inte", "ej", "icke", "aldrig", "ingen", "inget", "inga", "ingenting", "ingenstans"]
+        case .german: ["nicht", "nie", "niemals", "kein", "keine", "keinen", "keinem", "keiner", "keines", "nichts",
+                       "niemand", "nirgends"]
+        // "ne" alone isn't counted: written French adds it to spoken "je sais pas".
+        case .french: ["pas", "jamais", "rien", "aucun", "aucune", "guère"]
+        case .spanish: ["no", "nunca", "jamás", "nada", "nadie", "ningún", "ninguno", "ninguna", "tampoco", "ni"]
+        case .italian: ["non", "mai", "niente", "nulla", "nessuno", "nessuna", "né"]
+        case .portuguese: ["não", "nunca", "jamais", "nada", "ninguém", "nenhum", "nenhuma", "nem"]
+        case .danish: ["ikke", "aldrig", "ingen", "intet", "ingenting", "ej"]
+        case .dutch: ["niet", "geen", "nooit", "niets", "niemand", "nergens"]
+        }
+    }
+
+    private var leadIns: Set<String> {
+        switch self {
+        case .english: ["so", "and", "but", "okay", "ok", "oh", "hey", "then"]
+        case .swedish: ["så", "och", "men", "okej", "ok", "då"]
+        case .german: ["und", "aber", "okay", "na", "so", "dann"]
+        case .french: ["alors", "et", "mais", "donc", "bon", "okay"]
+        case .spanish: ["entonces", "y", "pero", "vale", "oye"]
+        case .italian: ["allora", "e", "ma", "quindi", "ok"]
+        case .portuguese: ["então", "e", "mas", "bem", "olha"]
+        case .danish: ["så", "og", "men", "okay"]
+        case .dutch: ["en", "maar", "oké", "nou"]
+        }
+    }
+
+    private var ambiguousQuestionWords: Set<String> {
+        switch self {
+        case .english: ["can", "do"]
+        case .dutch: ["zijn"]
+        default: []
+        }
+    }
+
+    private var otherWords: Set<String> {
+        switch self {
+        case .english: ["fire", "point"]
+        case .swedish: ["komma"]
+        default: []
+        }
     }
 
     private var baseRules: LanguageRules {
@@ -90,8 +174,8 @@ extension Language {
                 fillerSounds: ["um", "umm", "uh", "uhm", "erm", "ehm", "hmm"],
                 softFillers: ["like", "basically", "actually", "well"],
                 fillerPhrases: [["you", "know"]],
-                questionWords: ["what", "who", "when", "where", "why", "how", "which", "is", "are", "can",
-                                "could", "do", "does"],
+                questionWords: ["what", "who", "when", "where", "why", "how", "which", "is", "are", "could",
+                                "does"],
                 numberWords: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
                               "ten", "eleven", "twelve", "fifteen", "twenty", "thirty", "forty", "fifty",
                               "hundred", "thousand", "half", "quarter"],
@@ -211,8 +295,7 @@ extension Language {
                 fillerSounds: ["uh", "uhm", "ehm", "eh", "hmm"],
                 softFillers: ["dus", "eigenlijk"],
                 fillerPhrases: [["zeg", "maar"]],
-                questionWords: ["wat", "wie", "wanneer", "waar", "waarom", "hoe", "welke", "welk", "kan", "is",
-                                "zijn"],
+                questionWords: ["wat", "wie", "wanneer", "waar", "waarom", "hoe", "welke", "welk", "kan", "is"],
                 numberWords: ["nul", "een", "één", "twee", "drie", "vier", "vijf", "zes", "zeven", "acht",
                               "negen", "tien", "elf", "twaalf", "vijftien", "twintig", "dertig", "veertig",
                               "vijftig", "honderd", "duizend", "half", "kwart"],

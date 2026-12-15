@@ -206,4 +206,108 @@ struct CleanupGuardTests {
                                          level: .light, terms: true)
         #expect(verdict != .accept)
     }
+
+    // MARK: Meaning flips and answers
+
+    /// The one free new word must never be a negation: that flips the meaning.
+    @Test(arguments: [
+        (Language.english, "I will attend the meeting tomorrow", "I will not attend the meeting tomorrow."),
+        (.english, "we can ship the release on friday", "We can't ship the release on Friday."),
+        (.english, "we can ship the release on friday", "We can never ship the release on Friday."),
+        (.swedish, "vi kan skicka releasen på fredag", "Vi kan inte skicka releasen på fredag."),
+        (.swedish, "vi kan skicka releasen på fredag", "Vi kan aldrig skicka releasen på fredag."),
+        (.german, "wir können das release am freitag liefern", "Wir können das Release am Freitag nicht liefern."),
+        (.german, "ich habe zeit für das treffen morgen", "Ich habe keine Zeit für das Treffen morgen."),
+        (.french, "je vais venir à la réunion demain", "Je vais pas venir à la réunion demain."),
+        (.french, "je vais venir à la réunion demain", "Je vais jamais venir à la réunion demain."),
+        (.spanish, "vamos a enviar la versión el viernes", "No vamos a enviar la versión el viernes."),
+        (.italian, "possiamo spedire la versione venerdì", "Non possiamo spedire la versione venerdì."),
+        (.portuguese, "vamos enviar a versão na sexta", "Não vamos enviar a versão na sexta."),
+        (.danish, "vi kan sende versionen på fredag", "Vi kan ikke sende versionen på fredag."),
+        (.dutch, "we kunnen de versie vrijdag sturen", "We kunnen de versie vrijdag niet sturen."),
+        (.dutch, "ik heb tijd voor de vergadering morgen", "Ik heb geen tijd voor de vergadering morgen."),
+    ])
+    func rejectsAnAddedNegation(language: Language, original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .light, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .light,
+                                   rules: .merged([.english, language])) != .accept)
+    }
+
+    /// A negation that was said may stay, or change form ("cannot" → "can't").
+    @Test func keepsASpokenNegation() {
+        #expect(CleanupGuard.check(original: "um I will not attend the meeting tomorrow",
+                                   cleaned: "I will not attend the meeting tomorrow.", level: .light) == .accept)
+        #expect(CleanupGuard.check(original: "she cannot come to the party tonight",
+                                   cleaned: "She can't come to the party tonight.", level: .polished, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "öh vi kan inte skicka releasen på fredag",
+                                   cleaned: "Vi kan inte skicka releasen på fredag.", level: .light) == .accept)
+    }
+
+    /// An answer after the question mark: the question is kept, and answered too.
+    @Test func rejectsAnAnswerAfterTheQuestion() {
+        #expect(CleanupGuard.check(original: "what is the capital of france",
+                                   cleaned: "What is the capital of France? Paris.", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "what is the capital of france",
+                                   cleaned: "Paris. What is the capital of France?", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "vad är huvudstaden i frankrike",
+                                   cleaned: "Vad är huvudstaden i Frankrike? Paris.", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "was ist die hauptstadt von frankreich",
+                                   cleaned: "Was ist die Hauptstadt von Frankreich? Paris.", level: .light,
+                                   rules: Language.german.rules) != .accept)
+        #expect(CleanupGuard.check(original: "what is the capital of france",
+                                   cleaned: "What is the capital of France?", level: .light) == .accept)
+    }
+
+    /// A question after a lead-in ("so", "okay", "så") or after a full stop is still a question.
+    @Test func findsAQuestionAfterALeadIn() {
+        #expect(CleanupGuard.check(original: "so what is the capital of france",
+                                   cleaned: "Paris is the capital of France.", level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "okay so what is the capital of france",
+                                   cleaned: "Paris is the capital of France.", level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "thanks for the update. what time is the meeting",
+                                   cleaned: "Thanks for the update. The meeting is at noon.", level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "så vad är klockan i tokyo",
+                                   cleaned: "Klockan är sent i Tokyo.", level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "alors quelle est la capitale de la france",
+                                   cleaned: "La capitale de la France est Paris.", level: .polished,
+                                   rules: Language.french.rules) != .accept)
+        #expect(CleanupGuard.check(original: "so what is the capital of france",
+                                   cleaned: "So what is the capital of France?", level: .polished) == .accept)
+    }
+
+    /// A "?" the recogniser wrote marks a question, whatever word starts it.
+    @Test func theOriginalsQuestionMarkMakesAQuestion() {
+        #expect(CleanupGuard.check(original: "you are coming to the meeting tomorrow?",
+                                   cleaned: "You are coming to the meeting tomorrow.", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "can you tell me the time?",
+                                   cleaned: "You can tell me the time.", level: .polished) != .accept)
+    }
+
+    /// "Do", "can" and Dutch "zijn" start statements as often as questions.
+    @Test func anAmbiguousFirstWordIsNotAQuestion() {
+        #expect(CleanupGuard.check(original: "do the dishes before dinner tonight",
+                                   cleaned: "Do the dishes before dinner tonight.", level: .light) == .accept)
+        #expect(CleanupGuard.check(original: "can openers are in the second drawer",
+                                   cleaned: "Can openers are in the second drawer.", level: .light) == .accept)
+        #expect(CleanupGuard.check(original: "zijn auto staat voor de deur", cleaned: "Zijn auto staat voor de deur.",
+                                   level: .light, rules: Language.dutch.rules) == .accept)
+        #expect(CleanupGuard.check(original: "can you send me the file", cleaned: "Can you send me the file?",
+                                   level: .light) == .accept)
+    }
+
+    /// Still a question when it reads as one: no answer may be added.
+    @Test func anAmbiguousQuestionIsStillNotAnswered() {
+        #expect(CleanupGuard.check(original: "can you tell me who won the game",
+                                   cleaned: "Can you tell me who won the game? Arsenal.", level: .light) != .accept)
+        #expect(CleanupGuard.check(original: "can you tell me who won the game",
+                                   cleaned: "Can you tell me who won the game. Arsenal.", level: .light) != .accept)
+    }
+
+    /// Danish "to" (two) is English "to": an English dictation mustn't allow digits from it.
+    @Test func aMergedNumberWordThatIsAnOrdinaryWordAllowsNoDigits() {
+        let merged = LanguageRules.merged([.english, .danish])
+        #expect(CleanupGuard.check(original: "remind me to call the bank",
+                                   cleaned: "Remind me to call the bank at 3:15.", level: .light, rules: merged) != .accept)
+    }
 }
