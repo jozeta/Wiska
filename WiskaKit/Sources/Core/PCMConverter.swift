@@ -35,6 +35,8 @@ public final class PCMConverter: @unchecked Sendable {
         guard let converter = AVAudioConverter(from: input, to: output) else {
             throw AudioError.unsupportedFormat
         }
+        // Mix every channel into the mono output; without it only the first channel is kept.
+        converter.downmix = true
         self.converter = converter
         self.outputFormat = output
         self.ratio = output.sampleRate / input.sampleRate

@@ -1,0 +1,65 @@
+import Foundation
+import ScreenCaptureKit
+import Testing
+@testable import Audio
+
+struct MeetingFoldersTests {
+    private func scratch() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-folders-\(UUID())")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func aNewFolderIsNamedForTheSweep() throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let folder = try MeetingFolders.make(in: directory)
+        #expect(folder.lastPathComponent.hasPrefix(MeetingFolders.prefix))
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue)
+    }
+
+    /// Left behind by a crash or a quit mid-meeting: removed, with their audio. Nothing else is touched.
+    @Test func theSweepRemovesOnlyMeetingFolders() throws {
+        let directory = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = try MeetingFolders.make(in: directory)
+        let second = try MeetingFolders.make(in: directory)
+        try Data([1, 2, 3]).write(to: first.appendingPathComponent("you.caf"))
+        try Data([1, 2, 3]).write(to: second.appendingPathComponent("others.caf"))
+        let other = directory.appendingPathComponent("something-else")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(MeetingFolders.prefix + "note.txt")
+        try Data([1]).write(to: file)
+
+        #expect(MeetingFolders.sweep(in: directory) == 2)
+
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        #expect(!FileManager.default.fileExists(atPath: second.path))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func sweepingAMissingDirectoryDoesNothing() {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID())")
+        #expect(MeetingFolders.sweep(in: missing) == 0)
+    }
+}
+
+struct RecorderErrorTests {
+    /// Declining the capture question (or a revoked permission) is the permission hint's case.
+    @Test func aDeclinedCaptureIsAPermissionProblem() {
+        let declined = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
+        #expect(MeetingRecorder.classify(declined) as? MeetingRecorder.RecorderError == .notAllowed)
+        #expect(MeetingRecorder.classify(MeetingRecorder.RecorderError.notAllowed) as? MeetingRecorder.RecorderError == .notAllowed)
+    }
+
+    /// Anything else (no microphone, a capture failure) is not: it's reported as it is.
+    @Test func otherFailuresAreNotPermissionProblems() {
+        let other = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.failedToStart.rawValue)
+        #expect(MeetingRecorder.classify(other) as? MeetingRecorder.RecorderError == nil)
+        #expect((MeetingRecorder.classify(other) as NSError).code == other.code)
+        let io = CocoaError(.fileWriteOutOfSpace)
+        #expect(MeetingRecorder.classify(io) as? MeetingRecorder.RecorderError == nil)
+    }
+}

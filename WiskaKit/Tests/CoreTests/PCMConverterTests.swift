@@ -29,4 +29,22 @@ struct PCMConverterTests {
         // 1 s of 48 kHz in → ~16 000 frames out (converter keeps a little in its filter).
         #expect((15_680...16_000).contains(total))
     }
+
+    /// Every channel counts: a voice only on the right (a stereo mic, a call app's output) must not
+    /// come out silent.
+    @Test func stereoWithSignalOnlyOnTheSecondChannelIsNotSilent() throws {
+        let input = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let converter = try PCMConverter(from: input, to: .speech16kMono)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: input, frameCapacity: 48_000))
+        buffer.frameLength = 48_000
+        let left = try #require(buffer.floatChannelData?[0])
+        let right = try #require(buffer.floatChannelData?[1])
+        for i in 0..<48_000 {
+            left[i] = 0
+            right[i] = sin(Float(i) * 2 * .pi * 440 / 48_000) * 0.5
+        }
+        let samples = try converter.convert(buffer).floatSamples
+        let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1))).squareRoot()
+        #expect(rms > 0.1, "\(rms)")
+    }
 }

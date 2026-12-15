@@ -91,6 +91,9 @@ struct TranscribeFileView: View {
                 meetingOptions
             }
             status
+            if model.transcribeMode == .meeting && model.unfinishedMeeting.recording != nil && !isBusy && phase != .recording {
+                unfinishedMeetingRow
+            }
             if model.transcribeMode == .meeting, let meeting, !MeetingTranscription.samples(meeting.segments).isEmpty {
                 speakerNames(meeting)
             }
@@ -134,15 +137,17 @@ struct TranscribeFileView: View {
             return true
         } isTargeted: { dropTargeted = $0 }
         .onAppear {
-            // Closed while recording: the meeting carried on, so pick it up again.
-            if model.meetingRecorder.isRecording {
+            // Closed while recording: the meeting carried on (or the system stopped it), so pick it up again.
+            if model.meetingRecorder.isRecording || model.meetingRecorder.interruption != nil {
                 model.transcribeMode = .meeting
                 phase = .recording
+            } else if model.unfinishedMeeting.recording != nil {
+                model.transcribeMode = .meeting
             }
         }
         .onDisappear {
             // A recording in progress carries on (the menu shows "Recording Meeting…"); only
-            // transcribing stops with its window.
+            // transcribing stops with its window, and a meeting's recording is kept for Transcribe Again.
             task?.cancel()
         }
     }
@@ -150,7 +155,11 @@ struct TranscribeFileView: View {
     @ViewBuilder private var status: some View {
         switch phase {
         case .idle, .recording:
-            if permissionMissing {
+            if phase == .recording, let interruption = model.meetingRecorder.interruption {
+                Label("Recording stopped: \(interruption) What was recorded until then is kept: transcribe it or discard it.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if permissionMissing {
                 HStack {
                     Label("Wiska needs Screen & System Audio Recording to hear the call.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
@@ -248,30 +257,53 @@ struct TranscribeFileView: View {
             ?? transcript
     }
 
+    /// A meeting that was stopped, closed or failed before its transcript: try again or let it go.
+    private var unfinishedMeetingRow: some View {
+        HStack {
+            Label("The last recording wasn't transcribed. It stays on this Mac until you transcribe or discard it, or quit Wiska.",
+                  systemImage: "waveform")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Transcribe Again", action: stopMeeting)
+            Button("Discard") {
+                model.unfinishedMeeting.discard()
+                if case .failed = phase { phase = .idle }
+            }
+        }
+    }
+
     /// Start / stop, the time so far, and a meter for each side.
     @ViewBuilder private var meetingControls: some View {
         if phase == .recording {
-            Button("Stop & Transcribe", action: stopMeeting)
+            let stopped = model.meetingRecorder.interruption != nil
+            Button(stopped ? "Transcribe Recording" : "Stop & Transcribe", action: stopMeeting)
                 .keyboardShortcut(.defaultAction)
             Button("Discard") {
                 phase = .idle
                 Task { await model.discardMeeting() }
             }
-            TimelineView(.periodic(from: .now, by: 0.2)) { timeline in
-                let started = model.meetingRecorder.startedAt ?? timeline.date
-                let levels = model.meetingRecorder.levels
-                HStack(spacing: 10) {
-                    Image(systemName: "record.circle").foregroundStyle(.red)
-                    Text(Duration.seconds(timeline.date.timeIntervalSince(started))
-                        .formatted(.time(pattern: .hourMinuteSecond)))
-                        .monospacedDigit()
-                    meter("You", levels.you)
-                    meter("Others", levels.others)
-                }
+            if !stopped {
+                meetingMeters
             }
         } else {
             Button("Start Recording", action: startMeeting)
-                .disabled(isBusy)
+                .disabled(isBusy || model.unfinishedMeeting.recording != nil)
+                .help(model.unfinishedMeeting.recording != nil ? "Transcribe or discard the last recording first." : "")
+        }
+    }
+
+    private var meetingMeters: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { timeline in
+            let started = model.meetingRecorder.startedAt ?? timeline.date
+            let levels = model.meetingRecorder.levels
+            HStack(spacing: 10) {
+                Image(systemName: "record.circle").foregroundStyle(.red)
+                Text(Duration.seconds(timeline.date.timeIntervalSince(started))
+                    .formatted(.time(pattern: .hourMinuteSecond)))
+                    .monospacedDigit()
+                meter("You", levels.you)
+                meter("Others", levels.others)
+            }
         }
     }
 
@@ -295,9 +327,11 @@ struct TranscribeFileView: View {
                 try await model.meetingRecorder.start()
                 ScreenRecordingPermission.confirm()   // macOS's capture question is behind us
                 phase = .recording
-            } catch {
-                permissionMissing = true
+            } catch MeetingRecorder.RecorderError.notAllowed {
+                permissionMissing = true   // the recorder has logged it
                 phase = .idle
+            } catch {
+                phase = .failed("Couldn't start recording (\(error.localizedDescription)). Check that a microphone is connected, then try again.")
             }
         }
     }

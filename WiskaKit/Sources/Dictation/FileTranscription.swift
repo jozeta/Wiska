@@ -20,7 +20,10 @@ public enum FileTranscription {
     public static func run(_ samples: [Float], every seconds: Double = 120, searching window: Double = 5,
                            session: @MainActor () async throws -> any TranscriptionSession,
                            progress: @MainActor (Double) -> Void) async throws -> Result {
-        let bounds = [0] + cuts(samples, every: seconds, searching: window) + [samples.count]
+        // Off the main actor: finding the pauses in hours of audio takes a while.
+        let bounds = await Task.detached(priority: .userInitiated) {
+            [0] + cuts(samples, every: seconds, searching: window) + [samples.count]
+        }.value
         var texts: [String] = []
         var words: [Language: Int] = [:]
         progress(0)
