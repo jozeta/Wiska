@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 @testable import KBWhisper
 
@@ -92,6 +93,30 @@ struct KBWhisperModelStoreTests {
         await waitWhileDownloading(store)
         #expect(store.status == .notDownloaded)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    /// Remove, then Download again while the first file is still being checked (the check can't
+    /// be cancelled): when the first attempt ends, it leaves the new download alone.
+    @Test func aRemovedDownloadEndingLateLeavesTheNewOneAlone() async throws {
+        let file = KBWhisperFile(url: URL(string: "https://example.com/ggml-model-q5_0.bin")!, sha256: sha)
+        let calls = Mutex(0)
+        let store = KBWhisperModelStore(directory: directory, downloader: FakeFileDownloader(), freeSpace: { nil },
+                                        latestFile: { file }, hash: { url in
+            let call = calls.withLock { count in
+                count += 1
+                return count
+            }
+            if call == 1 { Thread.sleep(forTimeInterval: 0.4) }
+            return try KBWhisperModelStore.sha256(of: url)
+        })
+        store.download()
+        try await Task.sleep(for: .milliseconds(100))
+        store.remove()
+        store.download()
+        await waitWhileDownloading(store)
+        try await Task.sleep(for: .milliseconds(600))   // the first attempt has ended
+        #expect(store.status == .ready)
+        #expect(FileManager.default.fileExists(atPath: store.modelFile.path))
     }
 
     /// The newest version, as Hugging Face lists it: the file at the repo's commit, with its SHA-256.

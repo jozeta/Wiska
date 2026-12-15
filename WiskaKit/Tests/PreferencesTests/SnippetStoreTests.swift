@@ -20,10 +20,40 @@ struct SnippetStoreTests {
     }
 
     @Test func corruptFileIsSetAside() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("snippets-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("snippets.json")
         try Data("not json".utf8).write(to: url)
         #expect(SnippetStore(url: url).snippets.isEmpty)
-        let aside = url.deletingLastPathComponent().appendingPathComponent("snippets.corrupt.json")
-        #expect(FileManager.default.fileExists(atPath: aside.path))
+        let asides = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("snippets.corrupt-") }
+        #expect(asides.count == 1)
+    }
+
+    /// A second unreadable file never replaces the first one's backup.
+    @Test func successiveCorruptFilesKeepEveryBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("snippets-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("snippets.json")
+        try Data("first".utf8).write(to: url)
+        _ = SnippetStore(url: url)
+        try Data("second".utf8).write(to: url)
+        _ = SnippetStore(url: url)
+        let asides = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("snippets.corrupt-") }
+        let contents = try Set(asides.map { try String(contentsOf: dir.appendingPathComponent($0), encoding: .utf8) })
+        #expect(contents == ["first", "second"])
+    }
+
+    /// When the unreadable file can't be moved aside, edits are never saved over it.
+    @Test func unmovableCorruptFileIsNeverOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("snippets-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("snippets.json")
+        try Data("not json".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        let store = SnippetStore(url: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        store.add(Snippet(phrases: ["sig"], text: "x"))
+        #expect(try String(contentsOf: url, encoding: .utf8) == "not json")
     }
 
     /// A snippet left without a name and text (an abandoned "Add Snippet") is removed.

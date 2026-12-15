@@ -13,10 +13,12 @@ public final class DictionaryStore {
 
     public private(set) var dictionary: PersonalDictionary
     @ObservationIgnored private let url: URL
+    /// Off when the file there couldn't be read nor moved aside: saving would overwrite it.
+    @ObservationIgnored private let canSave: Bool
 
     public init(url: URL = DictionaryStore.defaultURL) {
         self.url = url
-        dictionary = Self.load(from: url)
+        (dictionary, canSave) = Self.load(from: url)
     }
 
     public func addWord(_ word: String) {
@@ -47,6 +49,10 @@ public final class DictionaryStore {
     }
 
     private func save() {
+        guard canSave else {
+            Self.log.error("dictionary not saved: dictionary.json is unreadable and couldn't be moved aside")
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -58,17 +64,18 @@ public final class DictionaryStore {
         }
     }
 
-    private static func load(from url: URL) -> PersonalDictionary {
-        guard let data = try? Data(contentsOf: url) else { return PersonalDictionary() }
+    private static func load(from url: URL) -> (PersonalDictionary, canSave: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return (PersonalDictionary(), true) }
         do {
-            return try JSONDecoder().decode(PersonalDictionary.self, from: data).normalized()
+            return (try JSONDecoder().decode(PersonalDictionary.self, from: Data(contentsOf: url)).normalized(), true)
         } catch {
             // Never overwrite a file we couldn't read: keep it aside for the user.
-            let aside = url.deletingLastPathComponent().appendingPathComponent("dictionary.corrupt.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: url, to: aside)
-            log.error("dictionary.json unreadable; moved to dictionary.corrupt.json")
-            return PersonalDictionary()
+            guard UnreadableFile.setAside(url, as: "dictionary") != nil else {
+                log.error("dictionary.json unreadable and couldn't be moved aside")
+                return (PersonalDictionary(), false)
+            }
+            log.error("dictionary.json unreadable; moved aside")
+            return (PersonalDictionary(), true)
         }
     }
 }

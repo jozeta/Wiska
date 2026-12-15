@@ -1,5 +1,4 @@
 import Core
-import CryptoKit
 import Foundation
 import Observation
 
@@ -43,6 +42,9 @@ public final class KBWhisperModelStore {
     @ObservationIgnored private let latestFile: @Sendable () async throws -> KBWhisperFile
     @ObservationIgnored private let hash: @Sendable (URL) throws -> String
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Bumped by every download and remove: an attempt that ends after it was replaced (removed,
+    /// then downloaded again) leaves the folder and status to the newer one.
+    @ObservationIgnored private var attempt = 0
     /// Called after a download completes (the toggle is switched on).
     @ObservationIgnored public var onDownloaded: (@MainActor () -> Void)?
 
@@ -87,6 +89,8 @@ public final class KBWhisperModelStore {
             return
         }
         status = .downloading(0)
+        attempt += 1
+        let thisAttempt = attempt
         let directory = directory
         let downloader = downloader
         let latestFile = latestFile
@@ -95,7 +99,7 @@ public final class KBWhisperModelStore {
         let final = modelFile
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in
-                guard let self, case .downloading(let current) = self.status, fraction > current else { return }
+                guard let self, self.attempt == thisAttempt, case .downloading(let current) = self.status, fraction > current else { return }
                 self.status = .downloading(min(fraction, 0.999))
             }
         }
@@ -108,12 +112,14 @@ public final class KBWhisperModelStore {
                 let actual = try await Task.detached { try hash(partial) }.value
                 try Task.checkCancellation()   // Cancel pressed while the file was being checked
                 guard actual == expected else { throw CocoaError(.fileReadCorruptFile) }
+                guard self?.attempt == thisAttempt else { throw CancellationError() }
                 try FileManager.default.moveItem(at: partial, to: final)
                 try Data().write(to: directory.appendingPathComponent(Self.completionMarker))
                 self?.status = .ready
                 Self.log.info("kb-whisper model downloaded")
                 self?.onDownloaded?()
             } catch {
+                guard self?.attempt == thisAttempt else { return }   // removed meanwhile
                 try? FileManager.default.removeItem(at: directory)
                 if Task.isCancelled || error is CancellationError {
                     self?.status = .notDownloaded
@@ -126,11 +132,7 @@ public final class KBWhisperModelStore {
     }
 
     public nonisolated static func sha256(of url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while let data = try handle.read(upToCount: 8 << 20), !data.isEmpty { hasher.update(data: data) }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        try FileHash.sha256(of: url)
     }
 
     /// The newest version on Hugging Face: one small request, nothing about the user is sent.
@@ -190,6 +192,7 @@ public final class KBWhisperModelStore {
 
     public func remove() {
         task?.cancel()
+        attempt += 1
         try? FileManager.default.removeItem(at: directory)
         status = .notDownloaded
     }

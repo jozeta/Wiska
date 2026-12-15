@@ -28,6 +28,9 @@ public final class GemmaModelStore {
     @ObservationIgnored private let downloader: any RepoDownloader
     @ObservationIgnored private let freeSpace: @MainActor () -> Int64?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Bumped by every download and remove: an attempt that ends after it was replaced (removed,
+    /// then downloaded again) leaves the folder and status to the newer one.
+    @ObservationIgnored private var attempt = 0
     /// Called after a download completes (Gemma becomes the chosen model).
     @ObservationIgnored public var onDownloaded: (@MainActor () -> Void)?
     /// Called whenever a download attempt ends — finished, failed, cancelled or refused for disk
@@ -70,11 +73,13 @@ public final class GemmaModelStore {
             return
         }
         status = .downloading(0)
+        attempt += 1
+        let thisAttempt = attempt
         let directory = directory
         let downloader = downloader
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in
-                guard let self, case .downloading(let current) = self.status, fraction > current else { return }
+                guard let self, self.attempt == thisAttempt, case .downloading(let current) = self.status, fraction > current else { return }
                 self.status = .downloading(min(fraction, 0.999))
             }
         }
@@ -82,12 +87,14 @@ public final class GemmaModelStore {
             do {
                 try await downloader.download(to: directory, progress: report)
                 try Task.checkCancellation()
+                guard self?.attempt == thisAttempt else { throw CancellationError() }
                 try Data().write(to: directory.appendingPathComponent(Self.completionMarker))
                 self?.status = .ready
                 Self.log.info("gemma model downloaded")
                 self?.onDownloaded?()
                 self?.onDownloadEnded?()
             } catch {
+                guard self?.attempt == thisAttempt else { return }   // removed meanwhile
                 try? FileManager.default.removeItem(at: directory)
                 if Task.isCancelled || error is CancellationError {
                     self?.status = .notDownloaded
@@ -133,6 +140,7 @@ public final class GemmaModelStore {
 
     public func remove() {
         task?.cancel()
+        attempt += 1
         try? FileManager.default.removeItem(at: directory)
         status = .notDownloaded
     }
