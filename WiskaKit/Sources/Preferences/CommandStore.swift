@@ -14,11 +14,14 @@ public final class CommandStore {
 
     /// Where an unreadable commands file was moved this launch (shown in the Commands tab).
     public private(set) var setAsideFile: URL?
+    /// Off when an unreadable file couldn't be moved aside: then it's never saved over.
+    @ObservationIgnored private let canSave: Bool
 
     public init(url: URL = CommandStore.defaultURL) {
         self.url = url
         let result = Self.load(from: url)
         setAsideFile = result.setAside
+        canSave = result.canSave
         if let loaded = result.commands {
             commands = loaded
         } else {
@@ -60,6 +63,10 @@ public final class CommandStore {
     }
 
     private func save() {
+        guard canSave else {
+            Self.log.error("commands not saved: the unreadable commands file is still in place")
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -72,18 +79,18 @@ public final class CommandStore {
 
     /// nil commands when there's no file yet, or when it was unreadable (then it's set aside,
     /// under its own dated name, so an earlier one is never overwritten).
-    private static func load(from url: URL) -> (commands: [SavedCommand]?, setAside: URL?) {
-        guard FileManager.default.fileExists(atPath: url.path) else { return (nil, nil) }
+    private static func load(from url: URL) -> (commands: [SavedCommand]?, setAside: URL?, canSave: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return (nil, nil, true) }
         do {
-            return (try JSONDecoder().decode([SavedCommand].self, from: Data(contentsOf: url)), nil)
+            return (try JSONDecoder().decode([SavedCommand].self, from: Data(contentsOf: url)), nil, true)
         } catch {
             // Never overwrite a file we couldn't read: keep it aside for the user.
             guard let aside = UnreadableFile.setAside(url, as: "commands") else {
                 log.error("commands.json unreadable and couldn't be moved aside")
-                return (nil, nil)
+                return (nil, nil, false)
             }
             log.error("commands.json unreadable; moved aside")
-            return (nil, aside)
+            return (nil, aside, true)
         }
     }
 }
