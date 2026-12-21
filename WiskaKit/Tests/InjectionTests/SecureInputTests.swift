@@ -146,6 +146,17 @@ struct SecureInputTests {
         #expect(pasteboard.string(forType: .string) == "the user's")
     }
 
+    /// A paste within the minute snapshots our concealed copy and puts it back: still host-only,
+    /// so the restore doesn't hand it to Universal Clipboard.
+    @MainActor @Test func aRestoredConcealedCopyStaysOnThisMac() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        try await ClipboardCopier(pasteboard: pasteboard, concealed: true).inject("secret")
+        #expect(PasteboardSnapshot.capture(pasteboard).isConcealed)
+        pasteboard.clearContents()
+        pasteboard.setString("plain", forType: .string)
+        #expect(!PasteboardSnapshot.capture(pasteboard).isConcealed)
+    }
+
     private func waitFor(_ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await condition()), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }

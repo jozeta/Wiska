@@ -18,9 +18,15 @@ public struct PasteboardSnapshot: Equatable {
         return PasteboardSnapshot(items: items)
     }
 
+    /// Holds an item marked concealed (a password field's text Wiska copied).
+    @MainActor var isConcealed: Bool {
+        items.contains { $0.contains { $0.type == PasteboardInjector.concealedType } }
+    }
+
     @MainActor
     public func restore(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
+        // A concealed item stays on this Mac when it's put back, as when it was first written.
+        if isConcealed { pasteboard.prepareForNewContents(with: .currentHostOnly) } else { pasteboard.clearContents() }
         guard !items.isEmpty else { return }
         pasteboard.writeObjects(items.map { entries in
             let item = NSPasteboardItem()
