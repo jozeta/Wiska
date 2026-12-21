@@ -49,7 +49,8 @@ public final class ModelUpdateChecker {
 
     public private(set) var state: State = .idle
     /// "Download update" is replacing the installed model: the store's download hook is an update,
-    /// not a first install.
+    /// not a first install. It stays set until a download completes, also after the update failed or
+    /// was cancelled: the update already removed the old model, so the card's "Try again" finishes it.
     public private(set) var isUpdating = false
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
@@ -125,6 +126,13 @@ public final class ModelUpdateChecker {
         return true
     }
 
+    /// For the store's download hook: whether this download replaced an installed model (an update,
+    /// not a first install). Ends the replacement, so a later download is a first install again.
+    public func downloadCompleted() -> Bool {
+        defer { isUpdating = false }
+        return isUpdating
+    }
+
     /// Replaces the installed model (Parakeet is unavailable meanwhile), then checks again: the
     /// download fetches whatever is current, and the check records exactly that.
     public func downloadUpdate() {
@@ -136,9 +144,10 @@ public final class ModelUpdateChecker {
         Task { [weak self] in
             guard let self else { return }
             while store.isDownloading { try? await Task.sleep(for: .milliseconds(200)) }
+            // Failed or cancelled: still replacing, until a download completes (`downloadCompleted`).
+            guard store.isInstalled else { return }
             isUpdating = false
             // Quietly: offline right after a successful download isn't worth an error on the card.
-            guard store.isInstalled else { return }
             do { try await check(now: Date()) } catch {
                 Self.log.notice("re-check after the update failed: \(String(describing: error), privacy: .public)")
             }

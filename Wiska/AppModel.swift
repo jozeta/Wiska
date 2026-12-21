@@ -189,10 +189,11 @@ final class AppModel {
         self.localRewriter = localRewriter
         self.localEditor = localEditor
         // A first download is what the user asked for: use it, and load it now. An update keeps
-        // the user's choice and only reloads the model if it's in use.
+        // the user's choice and only reloads the model if it's in use, also when it finishes through
+        // "Try again" after the update failed.
         kbWhisperStore.onDownloaded = { [weak self] in
             guard let self else { return }
-            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
+            let action = DownloadedModelAction.after(update: kbWhisperUpdates.downloadCompleted(), inUse: settings.useKBWhisper)
             if action == .selectAndLoad { settings.useKBWhisper = true }
             if action != .nothing { kbWhisper.prepare() }
         }
@@ -203,7 +204,7 @@ final class AppModel {
         }
         gemmaStore.onDownloaded = { [weak self] in
             guard let self else { return }
-            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
+            let action = DownloadedModelAction.after(update: gemmaUpdates.downloadCompleted(),
                                                      inUse: settings.languageModel == .gemma)
             if action == .selectAndLoad { settings.languageModel = .gemma }
             if action != .nothing { gemma.prepare() }
@@ -247,12 +248,17 @@ final class AppModel {
             }
         }
         // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        // An older entry with the same text going leaves the newest dictation, so it stays.
         history?.onDelete = { [weak self] deletion in
-            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
-        parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
+        parakeetStore.onDownloaded = { [weak self] in
+            guard let self else { return }
+            _ = modelUpdates.downloadCompleted()   // an update (also a retried one) is done
+            parakeetModelBecameReady()
+        }
         hud.savedOrigin = { [weak settings] theme in
             switch theme {
             case .orb: settings?.orbOrigin
@@ -529,7 +535,8 @@ final class AppModel {
     }
 
     /// Recorded calls never outlive Wiska. Left over from a crash or a forced quit, they go now;
-    /// at quit (the menu, a restart, an update) the recording stops and every meeting folder goes.
+    /// at quit (the menu, a restart, an update) the recording stops and our meeting folders go.
+    /// Another Wiska that is running (a Debug build beside the installed one) keeps its own.
     private func removeMeetingRecordingsAtQuit() {
         let swept = MeetingFolders.sweep()
         if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
@@ -537,7 +544,7 @@ final class AppModel {
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
-                MeetingFolders.sweep()
+                MeetingFolders.sweep(removingOwner: getpid())
             }
         }
     }
