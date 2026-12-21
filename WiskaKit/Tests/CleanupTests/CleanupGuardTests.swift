@@ -579,4 +579,112 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
                                    rules: .merged([.english, language])) == .accept)
     }
+
+    // MARK: Code review of bug check 2, round 3
+
+    /// Two clauses negating the same verb are two negations; only a phrase said again
+    /// word for word ("I don't know, I really don't know") is one.
+    @Test(arguments: [
+        (Language.english, "this is not a bug and it is not a feature", "This is not a bug and it is a feature."),
+        (.english, "we can not ship on friday and we can not ship on monday",
+         "We can not ship on Friday and we can ship on Monday."),
+        (.swedish, "jag kan inte komma och jag kan inte ringa", "Jag kan inte komma och jag kan ringa."),
+        (.german, "das ist nicht gut und das ist nicht billig", "Das ist nicht gut und das ist billig."),
+    ])
+    func rejectsASecondNegationOfTheSameWordDropped(language: Language, original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished,
+                                   rules: .merged([.english, language])) != .accept)
+    }
+
+    /// A negation followed by an aside ("I do not, honestly, want to go") is not a false start:
+    /// the clause goes on after the aside.
+    @Test(arguments: [
+        (Language.english, "I do not, honestly, want to go", "Honestly, I want to go."),
+        (.english, "I don't, honestly, know", "Honestly, I know."),
+        (.english, "I never, honestly, liked it", "I liked it."),
+        (.swedish, "jag vill inte, ärligt talat, gå dit", "Ärligt talat vill jag gå dit."),
+        (.german, "ich will nicht, ehrlich gesagt, gehen", "Ehrlich gesagt, gehen."),
+    ])
+    func rejectsANegationBeforeAnAsideDropped(language: Language, original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished,
+                                   rules: .merged([.english, language])) != .accept)
+    }
+
+    /// An indirect question's answer may not be tacked on inside its own clause either, and a
+    /// "?" doesn't excuse an answer that drops the question word.
+    @Test(arguments: [
+        (Language.english, "tell me what the capital of france is", "Tell me what the capital of France is Paris."),
+        (.english, "tell me what the capital of france is", "The capital of France is Paris?"),
+        (.english, "please find out when the train leaves", "Please find out when the train leaves at noon."),
+        (.english, "let me know if the shop is open", "Let me know if the shop is open yes it is."),
+        (.swedish, "berätta vad huvudstaden i frankrike är", "Berätta vad huvudstaden i Frankrike är Paris."),
+        (.german, "sag mir was die hauptstadt von frankreich ist", "Sag mir, was die Hauptstadt von Frankreich ist Paris."),
+    ])
+    func rejectsAnAnswerInsideAnIndirectQuestion(language: Language, original: String, answer: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .light, rules: language.rules,
+                                   grammar: true) != .accept)
+    }
+
+    /// A grammar fix after an indirect question is a word swapped in place, not an answer.
+    @Test func acceptsAGrammarFixAfterAnIndirectQuestion() {
+        #expect(CleanupGuard.check(original: "let me know if you need anything, I buyed extra milk",
+                                   cleaned: "Let me know if you need anything; I bought extra milk.",
+                                   level: .light, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "let me know if he go", cleaned: "Let me know if he goes.",
+                                   level: .light, grammar: true) == .accept)
+    }
+
+    /// A short aside that starts with a pronoun ("you know", "I think") isn't a new clause either.
+    @Test(arguments: [
+        ("I do not, you know, want to go", "You know, I want to go."),
+        ("I do not, I think, want to go", "I think I want to go."),
+    ])
+    func rejectsANegationBeforeAPronounAsideDropped(original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished) != .accept)
+    }
+
+    /// A bare "no" between commas takes back the word before it, like "no wait".
+    @Test(arguments: [
+        (Language.english, "send it on tuesday, no, wednesday", "Send it on Wednesday."),
+        (.spanish, "mándalo el martes, no, el miércoles", "Mándalo el miércoles."),
+        (.portuguese, "envia na terça, não, na quarta", "Envia na quarta."),
+    ])
+    func acceptsABareNoAsACorrection(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged([.english, language])) == .accept)
+    }
+
+    /// A bare "no" after a question is an answer, not a correction; a double negative fixed by
+    /// grammar ("don't have no" → "don't have any") stays rejected: telling it from a dropped
+    /// negation would take a guess.
+    @Test func stillRejectsADroppedNoThatIsNotACorrection() {
+        #expect(CleanupGuard.check(original: "do you want tea? no, thanks", cleaned: "Do you want tea? Thanks.",
+                                   level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "send it, no matter what", cleaned: "Send it, matter what.",
+                                   level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "I don't have no money", cleaned: "I don't have any money.",
+                                   level: .light, grammar: true) != .accept)
+    }
+
+    /// A contraction keeps a yes/no opener ("do not" → "don't"), and a dash joins sentences
+    /// like a comma.
+    @Test func acceptsAnOpenerContractedOrJoinedWithADash() {
+        #expect(CleanupGuard.check(original: "do not forget to call mom", cleaned: "Don't forget to call Mom.",
+                                   level: .light, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "That's fine. Do whatever you want", cleaned: "That's fine—do whatever you want.",
+                                   level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "That's fine. Do whatever you want", cleaned: "That's fine – do whatever you want.",
+                                   level: .polished) == .accept)
+    }
+
+    /// A contracted yes/no question ("isn't it raining") still may not become a statement.
+    @Test func rejectsAContractedQuestionTurnedIntoAStatement() {
+        #expect(CleanupGuard.check(original: "isn't it raining", cleaned: "It isn't raining.", level: .polished) != .accept)
+        #expect(CleanupGuard.check(original: "don't you have the keys", cleaned: "You don't have the keys.",
+                                   level: .polished) != .accept)
+    }
 }
