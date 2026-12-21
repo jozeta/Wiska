@@ -461,13 +461,16 @@ public final class DictationController {
     }
 
     private func record(_ transcript: Transcript, _ finalText: String, pasted: Bool, latency: Duration = .zero) {
+        // The same language as the cleanup, so "what I said" has the same commands applied.
+        var spoken = context
+        spoken.language = transcript.language
         onDictationFinished?(DictationRecord(
             date: Date(), appBundleID: context.appBundleID, language: transcript.language,
             engine: transcript.engine ?? activeTranscriber?.engine ?? .apple, rawText: transcript.text,
             finalText: finalText, pasted: pasted,
             duration: Double(capturedSamples) / AudioChunk.sampleRate,
             latency: latency.seconds, transcriptionTime: transcriptionTime.seconds, cleanupTime: cleanupTime.seconds,
-            plainText: pasted ? cleaner.plain(transcript.text, context: context) : nil))
+            plainText: pasted ? cleaner.plain(transcript.text, context: spoken) : nil))
     }
 
     private func cancelListening(endState: State = .idle) {

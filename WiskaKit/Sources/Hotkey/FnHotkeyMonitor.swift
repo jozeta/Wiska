@@ -66,6 +66,11 @@ public final class FnHotkeyMonitor {
         }
     }
 
+    /// A hands-free dictation started without fn (Shortcuts): fn finishes it, Esc cancels it.
+    public func lockHandsFree() {
+        machine.lock()
+    }
+
     /// The hands-free dictation ended without an fn tap or Esc: the next fn press starts afresh.
     public func endHandsFree() {
         machine.unlock()

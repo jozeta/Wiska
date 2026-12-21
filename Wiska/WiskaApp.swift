@@ -74,7 +74,8 @@ private struct MenuBarLabel: View {
         .onAppear {
             if model.takeOnboardingLaunchOffer() { OnboardingWindow.open(openWindow) }
         }
-        .onChange(of: model.windowRequest) { _, request in
+        // initial: a link that launched Wiska may have asked before this view existed.
+        .onChange(of: model.windowRequest, initial: true) { _, request in
             guard let request else { return }
             model.windowRequest = nil
             switch request {

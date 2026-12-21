@@ -11,6 +11,19 @@ struct FnKeyStateMachineTests {
     private func down(_ t: Double, shift: Bool = false) -> KeyInput { .flagsChanged(fnDown: true, shift: shift, time: t) }
     private func up(_ t: Double, shift: Bool = false) -> KeyInput { .flagsChanged(fnDown: false, shift: shift, time: t) }
 
+    /// Hands-free started from Shortcuts: the usual quick fn tap finishes it, and Esc cancels.
+    @Test func lockedFromOutsideFinishesOnFnAndCancelsOnEsc() {
+        var machine = FnKeyStateMachine()
+        machine.lock()
+        #expect(machine.isLocked)
+        #expect(machine.handle(down(10)) == nil)
+        #expect(machine.handle(up(10.1)) == .released)
+        #expect(!machine.isLocked)
+
+        machine.lock()
+        #expect(machine.handle(.keyDown(keyCode: FnKeyStateMachine.escapeKeyCode, time: 20)) == .cancelled)
+    }
+
     @Test func holdThenReleaseEmitsPressedThenReleased() {
         #expect(run([down(10), up(10.5)]) == [.pressed(shifted: false), .released])
     }

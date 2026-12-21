@@ -51,6 +51,12 @@ public final class CorrectionWatcher {
         }
     }
 
+    /// Ends the watch without a report: Wiska itself changed the field ("Replace with what I said").
+    public func cancel() {
+        report = nil
+        finish()
+    }
+
     /// Ends the watch now (a new dictation, or Wiska quitting) and reports what changed.
     public func finish() {
         task?.cancel()

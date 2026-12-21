@@ -111,7 +111,11 @@ final class FakeCleaner: TextCleaner {
         return "cleaned: \(text)"
     }
 
-    func plain(_ text: String, context: DictationContext) -> String { "plain: \(text)" }
+    private(set) var plainContexts: [DictationContext] = []
+    func plain(_ text: String, context: DictationContext) -> String {
+        plainContexts.append(context)
+        return "plain: \(text)"
+    }
 }
 
 @MainActor

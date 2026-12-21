@@ -440,6 +440,17 @@ struct DictationControllerTests {
         #expect(records.value.first?.plainText == "plain: hello world")
     }
 
+    /// What was said uses the detected language's commands, like the cleanup did.
+    @Test func plainTextUsesTheDetectedLanguage() async {
+        let controller = makeController()
+        _ = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(cleaner.plainContexts.map(\.language) == [.english])
+        #expect(cleaner.plainContexts.first?.language == cleaner.contexts.first?.language)
+    }
+
     @Test func failedPasteHasNoPlainText() async {
         injector.error = .eventCreationFailed
         let controller = makeController()

@@ -100,7 +100,7 @@ struct MenuContent: View {
         // Audio files and meetings.
         Divider()
         Button {
-            model.transcribeMode = .file
+            model.showTranscribe(.file)
             TranscribeFileWindow.open(openWindow)
         } label: {
             Label("Transcribe Audio File…", systemImage: "waveform.badge.plus")

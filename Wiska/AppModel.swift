@@ -91,6 +91,9 @@ final class AppModel {
     @ObservationIgnored private var restartOffer = RestartOffer()
     /// The last dictation's text, kept for "Paste last dictation" (also when history is off).
     @ObservationIgnored private var lastDictationText: String?
+    /// The text History keeps for that dictation (its cleaned text, also after "Replace with what
+    /// I said"), so deleting it there forgets it here too.
+    @ObservationIgnored private var lastDictationStoredAs: String?
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
     @ObservationIgnored private let lastPaster = PasteboardInjector()
     /// Settings → General → "Lower other sound while dictating".
@@ -255,7 +258,10 @@ final class AppModel {
             let inField = record.pasted && !controller.copiedInsteadOfPasting
             if inField && !settings.firstDictationDone { settings.firstDictationDone = true }
             history?.add(record, retention: settings.historyRetention)
-            if !record.finalText.isEmpty { lastDictationText = record.finalText }
+            if !record.finalText.isEmpty {
+                lastDictationText = record.finalText
+                lastDictationStoredAs = record.finalText
+            }
             if inField, let plain = record.plainText, !plain.isEmpty, plain != record.finalText {
                 lastPaste = LastPaste(final: record.finalText, plain: plain, app: record.appBundleID)
             } else {
@@ -271,8 +277,10 @@ final class AppModel {
         // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
         // An older entry with the same text going leaves the newest dictation, so it stays.
         history?.onDelete = { [weak self] deletion in
-            guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
+            guard let self, let text = lastDictationStoredAs ?? lastDictationText,
+                  history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
+            lastDictationStoredAs = nil
             lastPaste = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
@@ -406,6 +414,12 @@ final class AppModel {
     var windowRequest: WindowRequest?
     enum WindowRequest: Equatable { case transcribe, whatCanISay, settings }
 
+    /// The Transcribe window's tab to open on. A meeting being recorded keeps its tab: the file tab
+    /// hides the Stop button.
+    func showTranscribe(_ mode: TranscribeMode) {
+        transcribeMode = meetingRecorder.isRecording ? .meeting : mode
+    }
+
     /// The link itself may hold anything: only the fact is logged.
     static func logIgnoredLink() {
         log.notice("link: not one Wiska knows; ignored")
@@ -416,7 +430,7 @@ final class AppModel {
         Self.log.notice("link: \(link.rawValue, privacy: .public)")
         switch link {
         case .transcribe:
-            transcribeMode = .file
+            showTranscribe(.file)
             windowRequest = .transcribe
         case .whatCanISay: windowRequest = .whatCanISay
         case .settings: windowRequest = .settings
@@ -435,6 +449,8 @@ final class AppModel {
             }
             handle(.pressed(shifted: false))
             handle(.locked)
+            // fn knows nothing of this dictation: lock it, so a tap finishes and Esc cancels.
+            if controller.isHandsFree { hotkey.lockHandsFree() }
         case .listening:
             controller.handle(.finish)
         case .preparingModel, .transcribing, .cleaning, .editing, .writing, .injecting:
@@ -458,6 +474,9 @@ final class AppModel {
             flash("Nothing to replace", for: .milliseconds(1_200))
             return
         }
+        // Spent at once: a second press while this one runs finds nothing (and doesn't copy over
+        // the clipboard the paste is about to put back).
+        lastPaste = nil
         Task { [weak self] in
             // From the menu: let it close, so the app underneath has focus again.
             if delay > .zero { try? await Task.sleep(for: delay) }
@@ -473,15 +492,18 @@ final class AppModel {
                 }
                 return
             }
+            // Wiska changes the field now: that's not the user correcting the dictation.
+            correctionWatcher.cancel()
             do {
                 try await lastPaster.inject(paste.plain)
                 Self.log.notice("replace with what I said: pasted \(Log.words(paste.plain)) words")
                 lastDictationText = paste.plain
-                lastPaste = nil
             } catch InjectionError.secureInputActive(let app) {
+                lastPaste = paste   // nothing changed: it can be tried again
                 Self.log.notice("replace with what I said: blocked by a password field")
                 flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
             } catch {
+                lastPaste = paste
                 Self.log.error("replace with what I said failed: \(Log.summary(error), privacy: .public)")
                 flash("Couldn't paste", for: .milliseconds(1_500))
             }
