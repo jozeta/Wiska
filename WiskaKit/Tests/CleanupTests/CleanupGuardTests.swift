@@ -522,6 +522,22 @@ struct CleanupGuardTests {
                                    rules: .merged([.english, language])) == .accept)
     }
 
+    /// With several languages on, one language's asking phrase doesn't pair with another's
+    /// question word: English "check … of" isn't Dutch "of" (whether).
+    @Test(arguments: [
+        ([Language.english, .dutch], "check the status of the deploy and update the ticket",
+         "Check the status of the deploy and update the ticket too."),
+        ([.english, .german], "check that it was fine and ship it", "Check that it was fine and then ship it."),
+        ([.english, .italian], "check the plan come what may and send it",
+         "Check the plan, come what may, and then send it."),
+    ])
+    func askingPhrasesPairOnlyWithTheirOwnLanguage(languages: [Language], original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: Language.english.rules) == .accept, "English alone")
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged(languages)) == .accept)
+    }
+
     /// An indirect question still may not be answered after it, even with its question word kept.
     @Test(arguments: [
         (Language.english, "I wonder if the shop is open", "I wonder if the shop is open. It is."),

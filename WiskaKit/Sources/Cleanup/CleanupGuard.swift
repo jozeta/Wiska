@@ -129,12 +129,15 @@ public enum CleanupGuard {
     static func indirectQuestion(_ text: String, rules: LanguageRules) -> [String] {
         let words = words(text).filter { !rules.fillerSounds.contains($0) }
         var found: [String] = []
-        for phrase in rules.indirectQuestionLeadIns where phrase.count <= words.count {
-            for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
-                let end = start + phrase.count
-                let window = words[end..<min(words.count, end + indirectQuestionReach)]
-                if let word = window.first(where: rules.indirectQuestionWords.contains) {
-                    found.append(word)
+        // Within one language: its asking phrases with its own question words.
+        for language in rules.indirectQuestions {
+            for phrase in language.leadIns where phrase.count <= words.count {
+                for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
+                    let end = start + phrase.count
+                    let window = words[end..<min(words.count, end + indirectQuestionReach)]
+                    if let word = window.first(where: language.words.contains) {
+                        found.append(word)
+                    }
                 }
             }
         }

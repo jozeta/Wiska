@@ -40,6 +40,9 @@ public struct LanguageRules: Sendable, Equatable {
     /// Phrases that ask for something to be found out ("tell me", "berätta", "ich frage mich"):
     /// a question word just after one makes an indirect question ("tell me what…").
     public var indirectQuestionLeadIns: [[String]] = []
+    /// Each language's asking phrases with its own question words: merged rules match within one
+    /// language only (English "check … of" isn't Dutch "of", whether).
+    public var indirectQuestions: [IndirectQuestions] = []
     /// Phrases that take back what was just said ("I mean", "jag menar").
     public var correctionMarkers: [[String]] = []
     /// Negations that follow the word they negate ("know not", "vet inte"); the others
@@ -106,6 +109,7 @@ public struct LanguageRules: Sendable, Equatable {
             all.indirectQuestionWords.formUnion(rules.indirectQuestionWords)
             all.selfCorrections += rules.selfCorrections
             all.indirectQuestionLeadIns += rules.indirectQuestionLeadIns
+            all.indirectQuestions += rules.indirectQuestions
             all.correctionMarkers += rules.correctionMarkers
             all.postverbalNegations.formUnion(rules.postverbalNegations)
             all.subjectPronouns.formUnion(rules.subjectPronouns)
@@ -147,6 +151,8 @@ extension Language {
         rules.indirectQuestionWords = indirectQuestionWords
         rules.selfCorrections = selfCorrections
         rules.indirectQuestionLeadIns = indirectQuestionLeadIns.map(Self.phrase)
+        rules.indirectQuestions = [IndirectQuestions(leadIns: rules.indirectQuestionLeadIns,
+                                                     words: indirectQuestionWords)]
         rules.correctionMarkers = correctionMarkers.map(Self.phrase)
         rules.postverbalNegations = postverbalNegations
         rules.subjectPronouns = subjectPronouns
@@ -437,5 +443,16 @@ extension Language {
                 infinitiveMarkers: ["te"],
                 legitimateRepeats: [])
         }
+    }
+}
+
+/// One language's asking phrases ("tell me", "berätta") and the question words that follow them.
+public struct IndirectQuestions: Sendable, Equatable {
+    public var leadIns: [[String]]
+    public var words: Set<String>
+
+    public init(leadIns: [[String]], words: Set<String>) {
+        self.leadIns = leadIns
+        self.words = words
     }
 }
