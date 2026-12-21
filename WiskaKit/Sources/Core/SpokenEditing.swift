@@ -50,11 +50,16 @@ public struct Abbreviations: Sendable, Equatable {
     public var titles: Set<String>
     /// Lower-case words that start sentences rather than names, read up to an apostrophe ("c'est" → "c").
     public var sentenceOpeners: Set<String>
+    /// Short words of this language that often end a sentence and look like another language's
+    /// abbreviation without its dot (German and Spanish "es": "Ich mache es.", "Así es.").
+    public var endingWords: Set<String>
 
-    public init(words: Set<String> = [], titles: Set<String> = [], sentenceOpeners: Set<String> = []) {
+    public init(words: Set<String> = [], titles: Set<String> = [], sentenceOpeners: Set<String> = [],
+                endingWords: Set<String> = []) {
         self.words = words
         self.titles = titles
         self.sentenceOpeners = sentenceOpeners
+        self.endingWords = endingWords
     }
 
     /// Whether `word` (with its dot, any case) followed by `next` is an abbreviation, not a sentence end.
@@ -66,15 +71,17 @@ public struct Abbreviations: Sendable, Equatable {
         return !sentenceOpeners.contains(opener)
     }
 
-    /// Every language's abbreviations, minus those that are an ordinary word in one of them
-    /// (Italian "es." is Spanish "es", which ends sentences: "Así es.").
+    /// Every language's abbreviations, minus those that are an ordinary or sentence-ending word in
+    /// one of them (Italian "es." is Spanish and German "es", which end sentences: "Así es.").
     static func merged(_ all: [Abbreviations], ordinaryWords: Set<String>) -> Abbreviations {
-        let isWord = { (abbreviation: String) in ordinaryWords.contains(String(abbreviation.dropLast())) }
         var merged = all.reduce(into: Abbreviations()) { merged, next in
             merged.words.formUnion(next.words)
             merged.titles.formUnion(next.titles)
             merged.sentenceOpeners.formUnion(next.sentenceOpeners)
+            merged.endingWords.formUnion(next.endingWords)
         }
+        let words = ordinaryWords.union(merged.endingWords)
+        let isWord = { (abbreviation: String) in words.contains(String(abbreviation.dropLast())) }
         merged.words = merged.words.filter { !isWord($0) }
         merged.titles = merged.titles.filter { !isWord($0) }
         return merged
@@ -182,6 +189,8 @@ extension Language {
                 "ceci", "l", "d", "qu", "n", "s", "y", "mais", "et", "ou", "donc", "puis", "alors", "ensuite",
                 "aujourd", "demain", "hier", "oui", "non", "merci", "voici", "voilà", "si", "quand", "après",
                 "avant", "pour", "dans", "en", "à", "au", "aux", "du", "des"])
+        case .german, .spanish:
+            return Abbreviations(words: common, endingWords: ["es"])
         default:
             return Abbreviations(words: common)
         }

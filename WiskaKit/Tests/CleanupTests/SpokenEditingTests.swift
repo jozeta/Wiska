@@ -174,6 +174,9 @@ struct SpokenEditingTests {
         ([.italian, .spanish], "Così è. Prendi ad es. il treno. Cancella l'ultima frase", "Così è. Prendi ad es."),
         ([.spanish, .italian], "Así es. Mañana voy al cine borra la última frase", "Así es."),
         ([.english, .swedish], "I like cats. Call Dr. Smith today. Delete last sentence.", "I like cats."),
+        // German "es" (it) ends sentences too.
+        ([.german, .italian], "Ich mache es. Das war gut. Letzten Satz löschen", "Ich mache es."),
+        ([.italian, .german], "Ich mache es. Das war gut. Letzten Satz löschen", "Ich mache es."),
     ])
     func abbreviationsArePerLanguage(languages: [Language], input: String, expected: String) {
         let rules = languages.count == 1 ? languages[0].rules : LanguageRules.merged(languages)
