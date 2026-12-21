@@ -9,7 +9,7 @@ public final class ClipboardCopier: TextInjector {
     private let clearAfter: Duration
     /// The user's clipboard from before the first concealed copy, while its restore is pending:
     /// a second copy within the wait keeps it, so the first secret is never what comes back.
-    private var pending: (earlier: PasteboardSnapshot, ours: Int, task: Task<Void, Never>)?
+    private var pending: (earlier: PasteboardSnapshot, text: String, task: Task<Void, Never>)?
 
     /// `concealed`: text meant for a password field. It's marked so clipboard managers skip it,
     /// and after `clearAfter` the user's earlier clipboard comes back (unless they copied
@@ -28,7 +28,7 @@ public final class ClipboardCopier: TextInjector {
             return
         }
         // Still our secret on the clipboard: keep the user's earlier one; they copied since: theirs is newer.
-        let earlier = pending.flatMap { $0.ours == pasteboard.changeCount ? $0.earlier : nil }
+        let earlier = pending.flatMap { Self.holds($0.text, pasteboard) ? $0.earlier : nil }
             ?? PasteboardSnapshot.capture(pasteboard)
         pending?.task.cancel()
         let item = NSPasteboardItem()
@@ -37,16 +37,22 @@ public final class ClipboardCopier: TextInjector {
         item.setData(Data(), forType: PasteboardInjector.transientType)
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
-        let ours = pasteboard.changeCount
-        let task = Task { [weak self, pasteboard, clearAfter] in
+        let task = Task { [weak self, pasteboard, clearAfter, text] in
             try? await Task.sleep(for: clearAfter)
             guard !Task.isCancelled else { return }
             self?.pending = nil
-            guard pasteboard.changeCount == ours else { return }
+            // By content, not change count: a paste meanwhile puts our item back with a new count.
+            guard Self.holds(text, pasteboard) else { return }
             AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
             earlier.restore(to: pasteboard)
         }
-        pending = (earlier, ours, task)
+        pending = (earlier, text, task)
+    }
+
+    /// The clipboard still holds our concealed copy of `text` (the user hasn't copied anything since).
+    private static func holds(_ text: String, _ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.types?.contains(PasteboardInjector.concealedType) == true
+            && pasteboard.string(forType: .string) == text
     }
 }
 
