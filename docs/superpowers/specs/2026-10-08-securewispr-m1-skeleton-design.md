@@ -190,7 +190,7 @@ transcribing/injecting. Plain styling in M1; branded in M5.
 | Event tap disabled by system | Re-enable automatically; log it |
 | Speech assets not installed | Trigger install on launch; HUD shows "Downloading speech model…" if user dictates before done |
 | Empty transcript (silence) | Nothing injected; HUD briefly shows "No speech detected" |
-| Secure input active (`IsSecureEventInputEnabled`, e.g. password field) | Do not inject and do not leave it on the pasteboard (privacy); text is discarded; HUD shows "Can't type here" |
+| Secure input active (`IsSecureEventInputEnabled`, e.g. password field) | Changed in 1.4.6: refuse only when the focused field is a password field, the front app holds secure input, or a terminal is in front. Do not inject; copy the spoken text instead, marked concealed and transient, this Mac only, cleared after 60 s (and at quit), not kept in History; HUD names the app and says "copied, press ⌘V". Decided by the user, who preferred not losing the text over discarding it |
 | Transcriber throws | State → `failed`; HUD shows short error; logged |
 | Hold > 5 min | Auto-release: stop and transcribe what was captured |
 
