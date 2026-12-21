@@ -40,6 +40,10 @@ struct HelpTab: View {
                 tip("Lists", "Pause between items: “first eggs, second milk, third bread” becomes a numbered list.")
                 Button("What Can I Say?…") { WhatCanISayWindow.open(openWindow) }
             }
+            Section("Shortcuts and links") {
+                tip("Shortcuts app", "Search for Wiska: Toggle Dictation, Paste Last Dictation, Get Last Dictation and Transcribe Audio File.")
+                tip("Links", "wiska://transcribe, wiska://what-can-i-say and wiska://settings open those windows — for Raycast, Alfred or scripts. Links never paste or start the microphone: any web page can open one.")
+            }
             Section("Editing selected text") {
                 tip("Select, hold fn+⌃, say what to change", "Wiska rewrites the selection on your Mac and replaces it. ⌘Z undoes it.")
                 ForEach(Self.editExamples, id: \.self) { example in

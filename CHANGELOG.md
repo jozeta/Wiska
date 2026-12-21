@@ -6,6 +6,16 @@ Releases follow the project's git tags. Entries were reconstructed from the comm
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+- Replace with what I said: right after a dictation, ⌃⌥R (or the menu) swaps the cleaned-up text for your words as you said them, with voice commands, punctuation words, snippets and the dictionary still applied. Only text that is still right before the cursor, unchanged, is replaced; otherwise what you said is copied. Settings → General picks the shortcut (⌃⌥R, ⌥⌘R, ⌃⌥⌘R or off)
+- What Can I Say?: a searchable window (menu, or Settings → Help) with every voice command, spoken punctuation mark, list word, snippet and saved command, per language
+- No mic input: when the microphone sends only silence (muted, or the wrong input), the notch says NO MIC and the dictation ends with "Mic heard nothing — check the input in System Settings → Sound" instead of "No speech detected"
+- Lower other sound while dictating (Settings → General, off by default): the Mac's volume drops to 30% while Wiska listens and comes back when you finish, unless you changed it meanwhile
+- Shortcuts: Toggle Dictation, Paste Last Dictation, Get Last Dictation and Transcribe Audio File actions, also for Siri and Spotlight
+- `wiska://` links for Raycast, Alfred and scripts open windows: `transcribe`, `what-can-i-say`, `settings`. Any web page can open a link, so links never paste or start the microphone; use the Shortcuts actions for that
+- Fix: a second global shortcut no longer triggers the first one's action
+
 ## [1.4.6] - 2026-12-21
 
 - Password fields: another app's password field no longer stops dictation everywhere (secure input is system-wide). Wiska refuses only when the field you're typing into is a password field, the app in front holds secure input, or it can't tell. The text is no longer lost: it goes to the clipboard for a minute (hidden from clipboard managers, not sent to other devices, taken off at quit or the next launch), and the message names the app. The same goes for a dictation or fn+⌃ command started in a password field when you switch apps before it's pasted, or with "Copy to clipboard only": it's never copied in plain text or kept in History
