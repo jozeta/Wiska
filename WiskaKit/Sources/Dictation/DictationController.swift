@@ -181,7 +181,7 @@ public final class DictationController {
         endHandsFree()
         endPreview()
         context = contextProvider()
-        secureAtStart = secureInput()
+        secureAtStart = nil
         let capture: AudioCapture
         do {
             capture = try audio.start()
@@ -190,6 +190,8 @@ public final class DictationController {
             fail(.audio(String(describing: error)))
             return
         }
+        // After the mic started: Accessibility may be slow to answer, and speech mustn't wait.
+        secureAtStart = secureInput()
         currentChoice = choice
         // Chosen once per dictation, for its language: changing engines mid-hold affects the next one.
         let transcriber = transcriberProvider(choice)
@@ -311,9 +313,7 @@ public final class DictationController {
             }
             guard !Task.isCancelled else { return }
             state = .injecting
-            if copier != nil, let block = secureAtStart, appChanged() {
-                throw InjectionError.secureInputActive(app: block.app)
-            }
+            try refuseIfAPasswordFieldWasLeft()
             if try await copyIfAppChanged(finalText) {
                 state = .idle
                 // Delivered, like "Copy to clipboard only": not a failed paste in History or the stats.
@@ -376,6 +376,7 @@ public final class DictationController {
                 output = try await editor.write(instruction: instruction, context: context, language: transcript.language)
             }
             state = .injecting
+            try refuseIfAPasswordFieldWasLeft()
             if try await copyIfAppChanged(output) {
                 state = .idle
                 return
@@ -401,6 +402,14 @@ public final class DictationController {
     /// Another app came to the front while the text was being prepared (a model download, a slow
     /// cleanup): pasting there would put the text somewhere the user didn't dictate into, so it goes
     /// to the clipboard instead. Returns whether it did.
+    /// Started in a password field and the app changed since: the copy that replaces the paste
+    /// must be the concealed one, not the plain one recorded in History.
+    private func refuseIfAPasswordFieldWasLeft() throws {
+        if copier != nil, let block = secureAtStart, block.certain, appChanged() {
+            throw InjectionError.secureInputActive(app: block.app)
+        }
+    }
+
     private func appChanged() -> Bool {
         guard let started = context.appBundleID, let now = frontmostApp() else { return false }
         return now != started

@@ -30,11 +30,15 @@ public enum SecureInput {
         if frontIsTerminal { return SecureInputBlock(app: frontPID.flatMap(appName)) }
         // A field Accessibility can't see into may be the front app's own password field: macOS
         // names only the latest app to turn secure input on, so another holder proves nothing.
-        guard focusedIsSecure == false else { return SecureInputBlock(app: (frontPID ?? holderPID).flatMap(appName)) }
+        guard focusedIsSecure == false else {
+            return SecureInputBlock(app: (frontPID ?? holderPID).flatMap(appName),
+                                    certain: holderPID != nil && holderPID == frontPID)
+        }
         // A plain field: the holder in front still blocks (a `sudo` prompt in a terminal is a plain
         // text area to Accessibility); another app's password field doesn't block this one.
         if let holderPID, let frontPID, holderPID != frontPID { return nil }
-        return SecureInputBlock(app: holderPID.flatMap(appName))   // the holder in front, or nothing known
+        // The holder in front, or nothing known.
+        return SecureInputBlock(app: holderPID.flatMap(appName), certain: holderPID != nil)
     }
 
     /// Terminals, whose password prompts Accessibility can't tell from other text.

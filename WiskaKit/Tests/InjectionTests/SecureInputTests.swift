@@ -37,7 +37,7 @@ struct SecureInputTests {
     /// too. A field Accessibility can't see into (a web view without its tree yet) might be its
     /// password field: refuse.
     @Test func aFieldAccessibilityCantSeeBlocks() {
-        #expect(decide(focusedIsSecure: nil, front: 20, holder: 10) == SecureInputBlock(app: "Visual Studio Code"))
+        #expect(decide(focusedIsSecure: nil, front: 20, holder: 10) == SecureInputBlock(app: "Visual Studio Code", certain: false))
         #expect(decide(enabled: false, focusedIsSecure: nil, front: 20, holder: 10) == nil)
     }
 
@@ -50,9 +50,9 @@ struct SecureInputTests {
 
     /// Nothing known about who holds it: stay safe and refuse.
     @Test func anUnknownHolderBlocks() {
-        #expect(decide(focusedIsSecure: nil, front: 20, holder: nil) == SecureInputBlock(app: "Visual Studio Code"))
-        #expect(decide(focusedIsSecure: false, front: 20, holder: nil) == SecureInputBlock(app: nil))
-        #expect(decide(focusedIsSecure: nil, front: nil, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
+        #expect(decide(focusedIsSecure: nil, front: 20, holder: nil) == SecureInputBlock(app: "Visual Studio Code", certain: false))
+        #expect(decide(focusedIsSecure: false, front: 20, holder: nil) == SecureInputBlock(app: nil, certain: false))
+        #expect(decide(focusedIsSecure: nil, front: nil, holder: 10) == SecureInputBlock(app: "Microsoft Edge", certain: false))
         #expect(decide(enabled: false, focusedIsSecure: nil, front: 20, holder: nil) == nil)
     }
 

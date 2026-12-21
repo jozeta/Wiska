@@ -833,6 +833,37 @@ struct DictationControllerTests {
         #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
     }
 
+    /// Secure input on with a field Accessibility can't read is no known password field: the app
+    /// change copies the cleaned text as usual.
+    @Test func appChangedWithAnUnknownFieldCopiesAsUsual() async {
+        let copier = FakeInjector(), passwordCopier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier,
+                                        passwordFieldCopier: passwordCopier,
+                                        secureInput: { SecureInputBlock(app: "Microsoft Edge", certain: false) })
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(copier.injected == ["cleaned: hello world"])
+        #expect(passwordCopier.injected.isEmpty)
+    }
+
+    /// A fn+⌃ command started in a password field, then the app changed: the output gets the
+    /// concealed copy too.
+    @Test func commandAfterAPasswordFieldUsesTheConcealedCopyWhenTheAppChanged() async {
+        let copier = FakeInjector(), passwordCopier = FakeInjector()
+        let calls = Box(0)
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier,
+                                        passwordFieldCopier: passwordCopier,
+                                        secureInput: {
+                                            calls.value += 1
+                                            return calls.value == 1 ? SecureInputBlock(app: "Microsoft Edge") : nil
+                                        })
+        await runCommand(controller)
+        #expect(copier.injected.isEmpty)
+        #expect(passwordCopier.injected.count == 1)
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
+    }
+
     @Test func sameAppPastesAsUsual() async {
         let copier = FakeInjector()
         let controller = makeController(frontmostApp: { "com.apple.TextEdit" }, copier: copier)
