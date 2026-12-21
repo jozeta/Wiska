@@ -316,7 +316,8 @@ public final class DictationController {
             try await injector.inject(finalText)
         } catch InjectionError.secureInputActive(let app) {
             // Not typed, but not lost: copied, concealed, and not kept in History (it may be a password).
-            fail(.secureInput(app: app, copied: await copyForPasswordField(finalText)))
+            // As said, not cleaned: a dictated password must paste exactly as spoken.
+            fail(.secureInput(app: app, copied: await copyForPasswordField(transcript.text)))
             return
         } catch {
             guard !Task.isCancelled else { return }

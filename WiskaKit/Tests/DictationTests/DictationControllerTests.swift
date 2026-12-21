@@ -238,7 +238,8 @@ struct DictationControllerTests {
         controller.handle(en)
         controller.handle(.finish)
         await controller.currentTask?.value
-        #expect(copier.injected == ["cleaned: hello world"])
+        // As said, not cleaned: a dictated password must paste exactly ("Hunter two." wouldn't log in).
+        #expect(copier.injected == ["hello world"])
         #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
     }
 
