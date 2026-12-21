@@ -40,6 +40,47 @@ public struct SpokenMark: Sendable, Equatable {
     }
 }
 
+/// Words whose final dot doesn't end a sentence ("Dr. Smith", "t.ex. äpplen"), so "delete last
+/// sentence" doesn't stop inside one. All entries are lower-case and end in a dot.
+public struct Abbreviations: Sendable, Equatable {
+    /// Always an abbreviation.
+    public var words: Set<String>
+    /// An abbreviation only before a name: a capitalised word that isn't one of `sentenceOpeners`
+    /// (French "M. Dupont"; "le film M. Il est long." ends after "M.").
+    public var titles: Set<String>
+    /// Lower-case words that start sentences rather than names, read up to an apostrophe ("c'est" → "c").
+    public var sentenceOpeners: Set<String>
+
+    public init(words: Set<String> = [], titles: Set<String> = [], sentenceOpeners: Set<String> = []) {
+        self.words = words
+        self.titles = titles
+        self.sentenceOpeners = sentenceOpeners
+    }
+
+    /// Whether `word` (with its dot, any case) followed by `next` is an abbreviation, not a sentence end.
+    public func contains(_ word: String, before next: Substring) -> Bool {
+        let word = word.lowercased()
+        if words.contains(word) { return true }
+        guard titles.contains(word), let first = next.first, first.isUppercase else { return false }
+        let opener = next.prefix { $0.isLetter }.lowercased()
+        return !sentenceOpeners.contains(opener)
+    }
+
+    /// Every language's abbreviations, minus those that are an ordinary word in one of them
+    /// (Italian "es." is Spanish "es", which ends sentences: "Así es.").
+    static func merged(_ all: [Abbreviations], ordinaryWords: Set<String>) -> Abbreviations {
+        let isWord = { (abbreviation: String) in ordinaryWords.contains(String(abbreviation.dropLast())) }
+        var merged = all.reduce(into: Abbreviations()) { merged, next in
+            merged.words.formUnion(next.words)
+            merged.titles.formUnion(next.titles)
+            merged.sentenceOpeners.formUnion(next.sentenceOpeners)
+        }
+        merged.words = merged.words.filter { !isWord($0) }
+        merged.titles = merged.titles.filter { !isWord($0) }
+        return merged
+    }
+}
+
 extension Language {
     /// Punctuation said aloud. Words that are mostly something else ("komma", Swedish for "come")
     /// are left out. Between numbers, the comma is a decimal in every language but English, and
@@ -113,6 +154,36 @@ extension Language {
         case .portuguese: ["apaga a última frase", "desfaz isso"]
         case .danish: ["slet sidste sætning", "fortryd det"]
         case .dutch: ["verwijder laatste zin", "maak dat ongedaan"]
+        }
+    }
+
+    /// Names, titles and Latin abbreviations travel between languages ("Dr. Smith" in Swedish
+    /// text), so every language knows the common ones; the few that are ordinary words elsewhere
+    /// belong only to their own language. Ones that often end a sentence ("etc.", "m.m.", "ecc.")
+    /// are left out on purpose.
+    var abbreviations: Abbreviations {
+        let common: Set<String> = [
+            "dr.", "mr.", "mrs.", "ms.", "st.", "e.g.", "i.e.", "vs.", "prof.",   // English
+            "bl.a.", "t.ex.", "d.v.s.", "dvs.", "s.k.", "resp.",                  // Swedish
+            "z.b.", "hr.", "fr.", "bzw.", "d.h.", "u.a.", "ca.",                  // German
+            "mme.", "mlle.", "cf.",                                               // French
+            "sr.", "sra.", "srta.", "dra.", "ud.", "p.ej.",                       // Spanish
+            "sig.", "dott.",                                                      // Italian
+            "srs.", "exa.", "p.ex.",                                              // Portuguese
+            "f.eks.", "hhv.", "evt.",                                             // Danish
+            "dhr.", "mevr.", "bijv.", "o.a.", "d.w.z.",                           // Dutch
+        ]
+        switch self {
+        case .italian:   // "ad es." (ad esempio); Spanish "es" ends sentences, so it is Italian only
+            return Abbreviations(words: common.union(["es."]))
+        case .french:    // "M. Dupont"; a single letter can also end a sentence ("le film M.")
+            return Abbreviations(words: common, titles: ["m."], sentenceOpeners: [
+                "il", "ils", "elle", "elles", "on", "je", "j", "tu", "nous", "vous", "ce", "c", "ça", "cela",
+                "ceci", "l", "d", "qu", "n", "s", "y", "mais", "et", "ou", "donc", "puis", "alors", "ensuite",
+                "aujourd", "demain", "hier", "oui", "non", "merci", "voici", "voilà", "si", "quand", "après",
+                "avant", "pour", "dans", "en", "à", "au", "aux", "du", "des"])
+        default:
+            return Abbreviations(words: common)
         }
     }
 }

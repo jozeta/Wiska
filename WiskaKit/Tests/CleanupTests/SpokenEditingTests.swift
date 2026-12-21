@@ -165,6 +165,35 @@ struct SpokenEditingTests {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
+    // Abbreviations belong to their language: Italian "es." (esempio) is one, Spanish "es" ends
+    // sentences. With merged rules, one that is an ordinary word in any of the languages doesn't count.
+    @Test(arguments: [
+        ([Language.italian], "Ciao. Prendi ad es. il treno. Cancella l'ultima frase", "Ciao."),
+        ([.italian], "Prendi ad es. il treno. Cancella l'ultima frase", ""),
+        ([.italian, .english], "Ciao. Prendi ad es. il treno. Cancella l'ultima frase", "Ciao."),
+        ([.italian, .spanish], "Così è. Prendi ad es. il treno. Cancella l'ultima frase", "Così è. Prendi ad es."),
+        ([.spanish, .italian], "Así es. Mañana voy al cine borra la última frase", "Así es."),
+        ([.english, .swedish], "I like cats. Call Dr. Smith today. Delete last sentence.", "I like cats."),
+    ])
+    func abbreviationsArePerLanguage(languages: [Language], input: String, expected: String) {
+        let rules = languages.count == 1 ? languages[0].rules : LanguageRules.merged(languages)
+        #expect(VoiceCommands.apply(input, rules: rules) == expected)
+    }
+
+    // French "M." is Monsieur before a name. Before a capitalised word that starts sentences
+    // ("Il", "Je", "C'est"), it is read as a letter ending the sentence ("le film M. Il est
+    // long."): a name like "M. Le Pen" is then cut, the price of keeping titles like "M" intact.
+    @Test(arguments: [
+        ("Il a vu M. Dupont. Supprime la dernière phrase", ""),
+        ("Bonjour. Il a vu M. Dupont. Supprime la dernière phrase", "Bonjour."),
+        ("Bonjour. Appelle M. Martin demain. Annule ça", "Bonjour."),
+        ("J'aime le film M. C'est long. Supprime la dernière phrase.", "J'aime le film M."),
+        ("Voici la lettre m. Je pars. Annule ça", "Voici la lettre m."),
+    ])
+    func frenchMonsieurBeforeAName(input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: Language.french.rules) == expected)
+    }
+
     // A sentence starts after .!? followed by a space, not inside a decimal or an abbreviation.
     @Test(arguments: [
         (Language.english, "I like cats. It costs 3.5 dollars. Delete last sentence.", "I like cats."),
@@ -177,6 +206,9 @@ struct SpokenEditingTests {
         (.german, "Ich mag Katzen. Ruf Hr. Müller an. Letzten Satz löschen.", "Ich mag Katzen."),
         (.german, "Ich mag Katzen. Kauf Obst, z.B. Äpfel. Mach das rückgängig", "Ich mag Katzen."),
         (.french, "J'aime les chats. Ça coûte 3.5 euros. Supprime la dernière phrase.", "J'aime les chats."),
+        (.french, "J'aime les chats. Appelle Mme. Durand. Supprime la dernière phrase.", "J'aime les chats."),
+        (.italian, "Mi piacciono i gatti. Chiama il Sig. Rossi. Cancella l'ultima frase.", "Mi piacciono i gatti."),
+        (.italian, "Mi piacciono i gatti. Compra frutta, ad es. mele. Annulla quello", "Mi piacciono i gatti."),
         (.spanish, "Me gustan los gatos. Llama al Sr. García. Borra la última frase.", "Me gustan los gatos."),
         (.italian, "Mi piacciono i gatti. Costa 3.5 euro. Annulla quello", "Mi piacciono i gatti."),
         (.portuguese, "Gosto de gatos. Liga ao Dr. Silva. Apaga a última frase.", "Gosto de gatos."),
