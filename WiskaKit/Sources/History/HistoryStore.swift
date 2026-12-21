@@ -84,6 +84,15 @@ public final class HistoryStore {
         return (try? context.fetch(descriptor))?.first?.record
     }
 
+    /// Whether "Paste last dictation" must forget `text` after this deletion: an entry with that
+    /// text went, and the newest one left isn't the same dictation. Deleting an older entry that
+    /// happens to have the same text ("Thanks.") keeps it.
+    public func forgets(_ text: String, after deletion: HistoryDeletion) -> Bool {
+        guard deletion.removes(text) else { return false }
+        if case .all = deletion { return true }
+        return latest()?.finalText != text
+    }
+
     public func delete(_ id: PersistentIdentifier) {
         // Fetched, not `model(for:)`: that returns a stale object for an entry retention
         // already deleted, and touching it crashes.

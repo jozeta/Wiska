@@ -76,6 +76,8 @@ final class AppModel {
     @ObservationIgnored private let parakeet: ParakeetTranscriber
     @ObservationIgnored private let rewriter: FoundationModelsRewriter
     @ObservationIgnored private var controller: DictationController!
+    /// Keeps a password field's refused text on the clipboard for a minute (and takes it off at quit).
+    @ObservationIgnored private let passwordFieldCopier = ClipboardCopier(concealed: true)
     @ObservationIgnored private var hotkeyTask: Task<Void, Never>?
     @ObservationIgnored private var appleSyncTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -131,7 +133,9 @@ final class AppModel {
         gemmaUpdates = ModelUpdateChecker(store: gemma, source: HuggingFaceRevisionSource(repo: GemmaModelStore.repo),
                                           interval: { settings.modelUpdateInterval },
                                           lastCheck: { settings.lastGemmaUpdateCheck },
-                                          setLastCheck: { settings.lastGemmaUpdateCheck = $0 })
+                                          setLastCheck: { settings.lastGemmaUpdateCheck = $0 },
+                                          inUse: { settings.languageModel == .gemma },
+                                          failureResetsChoice: true)   // onDownloadEnded: back to Apple
         let kbWhisperStore = KBWhisperModelStore()
         self.kbWhisperStore = kbWhisperStore
         let kbWhisper = KBWhisperRecognizer(store: kbWhisperStore)
@@ -140,7 +144,8 @@ final class AppModel {
                                               source: HuggingFaceRevisionSource(repo: KBWhisperModelStore.repo),
                                               interval: { settings.modelUpdateInterval },
                                               lastCheck: { settings.lastKBWhisperUpdateCheck },
-                                              setLastCheck: { settings.lastKBWhisperUpdateCheck = $0 })
+                                              setLastCheck: { settings.lastKBWhisperUpdateCheck = $0 },
+                                              inUse: { settings.useKBWhisper })
         let localRewriter = LocalRewriter(generator: gemma)
         let cleanupRewriter = SwitchingRewriter(choice: { settings.languageModel }, apple: rewriter, local: localRewriter)
         let appleEditor = FoundationModelsEditor()
@@ -170,10 +175,12 @@ final class AppModel {
             editor: SwitchingEditor(choice: { settings.languageModel }, apple: appleEditor, local: localEditor,
                                     appleAvailable: { rewriter.isAvailable }, localAvailable: { gemma.isAvailable }),
             commands: { commandStore.commands },
-            isSecureInput: { IsSecureEventInputEnabled() },
+            // Only a password field where the text would go blocks typing, not one in another app.
+            secureInput: { SecureInput.current() },
             // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
             frontmostApp: { FrontApp.bundleID() },
-            copier: ClipboardCopier()
+            copier: ClipboardCopier(),
+            passwordFieldCopier: passwordFieldCopier
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -187,12 +194,12 @@ final class AppModel {
         self.localRewriter = localRewriter
         self.localEditor = localEditor
         // A first download is what the user asked for: use it, and load it now. An update keeps
-        // the user's choice and only reloads the model if it's in use.
+        // the user's choice from when it started, also when it finishes through "Try again" after
+        // the failure put the choice back: a model that was in use is used and loaded again.
         kbWhisperStore.onDownloaded = { [weak self] in
-            guard let self else { return }
-            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
-            if action == .selectAndLoad { settings.useKBWhisper = true }
-            if action != .nothing { kbWhisper.prepare() }
+            guard let self, kbWhisperUpdates.downloadCompleted() != .nothing else { return }
+            settings.useKBWhisper = true
+            kbWhisper.prepare()
         }
         // A download that failed, was cancelled or had no room: Gemma isn't there, so back to Apple.
         gemmaStore.onDownloadEnded = { [weak self] in
@@ -200,11 +207,9 @@ final class AppModel {
             settings.languageModel = .apple
         }
         gemmaStore.onDownloaded = { [weak self] in
-            guard let self else { return }
-            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
-                                                     inUse: settings.languageModel == .gemma)
-            if action == .selectAndLoad { settings.languageModel = .gemma }
-            if action != .nothing { gemma.prepare() }
+            guard let self, gemmaUpdates.downloadCompleted() != .nothing else { return }
+            settings.languageModel = .gemma
+            gemma.prepare()
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
@@ -234,10 +239,12 @@ final class AppModel {
         }
         controller.onDictationFinished = { [weak self] record in
             guard let self else { return }
-            if record.pasted && !settings.firstDictationDone { settings.firstDictationDone = true }
+            // Copied because the app changed: delivered (History, stats), but nothing appeared in a field.
+            let inField = record.pasted && !controller.copiedInsteadOfPasting
+            if inField && !settings.firstDictationDone { settings.firstDictationDone = true }
             history?.add(record, retention: settings.historyRetention)
             if !record.finalText.isEmpty { lastDictationText = record.finalText }
-            if record.pasted && settings.outputMode == .insert && settings.learnFromCorrections {
+            if inField && settings.outputMode == .insert && settings.learnFromCorrections {
                 watchForCorrections(of: record.finalText)
             }
             if !record.finalText.isEmpty, let app = record.appBundleID, app != Bundle.main.bundleIdentifier {
@@ -245,12 +252,17 @@ final class AppModel {
             }
         }
         // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        // An older entry with the same text going leaves the newest dictation, so it stays.
         history?.onDelete = { [weak self] deletion in
-            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
-        parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
+        parakeetStore.onDownloaded = { [weak self] in
+            guard let self else { return }
+            _ = modelUpdates.downloadCompleted()   // an update (also a retried one) is done
+            parakeetModelBecameReady()
+        }
         hud.savedOrigin = { [weak settings] theme in
             switch theme {
             case .orb: settings?.orbOrigin
@@ -390,9 +402,9 @@ final class AppModel {
             do {
                 try await lastPaster.inject(text)
                 Self.log.notice("paste last: pasted \(Log.words(text)) words")
-            } catch InjectionError.secureInputActive {
+            } catch InjectionError.secureInputActive(let app) {
                 Self.log.notice("paste last: blocked by a password field")
-                flash("Can't paste into a password field", for: .milliseconds(1_500))
+                flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
             } catch {
                 Self.log.error("paste last failed: \(Log.summary(error), privacy: .public)")
                 flash("Couldn't paste", for: .milliseconds(1_500))
@@ -527,15 +539,20 @@ final class AppModel {
     }
 
     /// Recorded calls never outlive Wiska. Left over from a crash or a forced quit, they go now;
-    /// at quit (the menu, a restart, an update) the recording stops and every meeting folder goes.
+    /// at quit (the menu, a restart, an update) the recording stops and our meeting folders go.
+    /// Another Wiska that is running (a Debug build beside the installed one) keeps its own.
     private func removeMeetingRecordingsAtQuit() {
         let swept = MeetingFolders.sweep()
         if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
+        // Likewise a password field's text Wiska copied, if it quit before taking it off the clipboard.
+        ClipboardCopier.clearLeftover()
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
-                MeetingFolders.sweep()
+                // A password field's text on the clipboard mustn't outlive Wiska's timer that removes it.
+                self?.passwordFieldCopier.restoreNow()
+                MeetingFolders.sweep(removingOwner: getpid())
             }
         }
     }
@@ -660,16 +677,19 @@ final class AppModel {
     /// Settings → Models → Remove: the model goes, and every choice of it goes back to Apple.
     func removeParakeet() {
         parakeetStore.remove()
+        modelUpdates.modelRemoved()
         settings.stopUsingParakeet()
     }
 
     func removeGemma() {
         gemma.remove()
+        gemmaUpdates.modelRemoved()
         if settings.languageModel == .gemma { settings.languageModel = .apple }
     }
 
     func removeKBWhisper() {
         kbWhisper.remove()
+        kbWhisperUpdates.modelRemoved()
         settings.useKBWhisper = false
     }
 

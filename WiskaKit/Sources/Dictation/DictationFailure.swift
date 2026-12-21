@@ -1,6 +1,7 @@
 public enum DictationFailure: Equatable, Sendable {
     case noSpeech
-    case secureInput
+    /// The text would have gone into a password field in `app`; `copied`: it's on the clipboard.
+    case secureInput(app: String?, copied: Bool)
     case audio(String)
     case transcription(String)
     case injection(String)
@@ -14,7 +15,10 @@ public enum DictationFailure: Equatable, Sendable {
     public var message: String {
         switch self {
         case .noSpeech: "No speech detected"
-        case .secureInput: "Can't type here"
+        case .secureInput(let app, true): app.map { "Password field in \($0) — copied, press ⌘V" }
+            ?? "Password field — copied, press ⌘V"
+        case .secureInput(let app, false): app.map { "Can't type into a password field in \($0)" }
+            ?? "Can't type into a password field"
         case .audio: "Microphone unavailable"
         case .transcription: "Couldn't transcribe"
         case .injection: "Couldn't insert text"

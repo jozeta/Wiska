@@ -6,6 +6,16 @@ Releases follow the project's git tags. Entries were reconstructed from the comm
 
 ## [Unreleased]
 
+- Password fields: another app's password field no longer stops dictation everywhere (secure input is system-wide). Wiska refuses only when the field you're typing into is a password field, the app in front holds secure input, or it can't tell. The text is no longer lost: it goes to the clipboard for a minute (hidden from clipboard managers, not sent to other devices, taken off at quit or the next launch), and the message names the app. The same goes for a dictation or fn+⌃ command started in a password field when you switch apps before it's pasted, or with "Copy to clipboard only": it's never copied in plain text or kept in History
+- A password manager's copied password, put back on the clipboard after a dictation, is cleared a minute later (putting it back stopped the manager's own clearing)
+- Cleanup safety check: a model may no longer turn a yes/no or indirect question into a statement ("can you tell me if the store is open" → "The store is open."), or drop a "not" ("I can't come" → "I can come"), in any language. Repeated or corrected negations ("I don't know, I really don't know", "tuesday, no, wednesday"), false starts and sentences joined with a comma or dash still get the model's cleanup
+- Voice commands: "comma" between numbers writes a decimal where the language uses one ("3 Komma 5" → "3,5") and a list comma in English; Swedish "punkt" and Danish "punktum" between numbers stay words ("version 2 punkt 1"); a spoken list with the recogniser's own commas ("1 Komma, 2 Komma, 3") stays a list; "delete last sentence" no longer deletes two sentences after Spanish "Así es.", and keeps French "M. Dupont" and Italian "ad es." per language
+- Models: a model update that failed and finishes through Try again keeps your choice (no switch to Gemma or loading 5 GB you didn't ask for); a cancelled update is a plain download again
+- Transcribe Audio File opens on the Audio File tab while a meeting recording waits on the Meeting tab
+- Paste Last keeps working when an older dictation with the same text is deleted
+- A dictation copied because you switched apps counts as delivered in History, and starts no correction watch
+- Two copies of Wiska (a Debug build beside the installed one) no longer delete each other's meeting recordings, and a recording left by a crash is removed at the next launch even when Wiska gets the same process number after a restart
+
 ## [1.4.5] - 2026-12-15
 
 - Meetings: a recording is kept until it has been transcribed. Stop, closing the window or a failure no longer lose the call: Transcribe Again or Discard it. Recordings never outlive Wiska (deleted at quit, and leftovers at launch). A capture that stops on its own (display unplugged, permission revoked) is noticed and what was recorded is kept. The two sides of a call stay in step, and a start failure that isn't about permission says so

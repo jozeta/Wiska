@@ -190,4 +190,48 @@ struct HistoryStoreTests {
         store.apply(retention: .month)
         #expect(seen.value == [.entries(finalTexts: ["ancient"])])
     }
+
+    // MARK: Paste Last forgets only what's gone
+
+    /// Two entries with the same text: deleting the older one leaves the newest dictation, so Paste
+    /// Last keeps it.
+    @Test func deletingAnOlderEntryWithTheSameTextKeepsPasteLast() {
+        store.add(record("Thanks.", ageDays: 1), retention: .forever)
+        store.add(record("Thanks."), retention: .forever)
+        let seen = watchDeletions()
+        let older = store.items(matching: "")[1]
+        store.delete(older.id)
+        #expect(!store.forgets("Thanks.", after: seen.value[0]))
+    }
+
+    @Test func expiringAnOlderEntryWithTheSameTextKeepsPasteLast() {
+        store.add(record("Thanks.", ageDays: 40), retention: .forever)
+        store.add(record("Thanks."), retention: .forever)
+        let seen = watchDeletions()
+        store.apply(retention: .month, now: now)
+        #expect(!store.forgets("Thanks.", after: seen.value[0]))
+    }
+
+    /// Deleting the newest dictation, Delete All and retention Off still clear it.
+    @Test func deletingTheNewestEntryOrEverythingForgetsPasteLast() {
+        store.add(record("old", ageDays: 1), retention: .forever)
+        store.add(record("newest"), retention: .forever)
+        let seen = watchDeletions()
+        store.delete(store.items(matching: "newest")[0].id)
+        #expect(store.forgets("newest", after: seen.value[0]))
+        store.deleteAll()
+        #expect(store.forgets("old", after: seen.value[1]))
+        store.add(record("again"), retention: .forever)
+        store.apply(retention: .off)
+        #expect(store.forgets("again", after: seen.value[2]))
+    }
+
+    /// A deletion of other text leaves Paste Last alone.
+    @Test func deletingOtherTextKeepsPasteLast() {
+        store.add(record("old", ageDays: 1), retention: .forever)
+        store.add(record("newest"), retention: .forever)
+        let seen = watchDeletions()
+        store.delete(store.items(matching: "old")[0].id)
+        #expect(!store.forgets("newest", after: seen.value[0]))
+    }
 }

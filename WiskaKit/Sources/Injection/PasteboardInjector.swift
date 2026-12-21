@@ -12,7 +12,10 @@ public final class PasteboardInjector: TextInjector {
     private let pasteboard: NSPasteboard
     private let keySender: any KeySender
     private let restoreDelay: Duration
-    private let isSecureInputActive: @MainActor () -> Bool
+    /// A concealed clipboard (a password manager's copied password) put back gets a new change
+    /// count, so the manager's own clear skips it: Wiska clears it after this, if still there.
+    private let concealedClearAfter: Duration
+    private let secureInput: @MainActor () -> SecureInputBlock?
     /// The user's clipboard, waiting to be put back after the last paste.
     private var pending: (snapshot: PasteboardSnapshot, changeCount: Int, task: Task<Void, Never>)?
 
@@ -20,18 +23,21 @@ public final class PasteboardInjector: TextInjector {
         pasteboard: NSPasteboard = .general,
         keySender: any KeySender = CGEventKeySender(),
         restoreDelay: Duration = .milliseconds(300),
-        isSecureInputActive: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() }
+        concealedClearAfter: Duration = .seconds(60),
+        secureInput: @escaping @MainActor () -> SecureInputBlock? = { SecureInput.current() }
     ) {
         self.pasteboard = pasteboard
         self.keySender = keySender
         self.restoreDelay = restoreDelay
-        self.isSecureInputActive = isSecureInputActive
+        self.concealedClearAfter = concealedClearAfter
+        self.secureInput = secureInput
     }
 
     /// Returns as soon as ⌘V is sent; the user's clipboard comes back a moment later, so the
     /// dictation is done the instant its text is in.
     public func inject(_ text: String) async throws {
-        guard !isSecureInputActive() else { throw InjectionError.secureInputActive }
+        // A password field where the text would go: refuse (another app's field doesn't count).
+        if let block = secureInput() { throw InjectionError.secureInputActive(app: block.app) }
 
         // A paste right after the last one: put the user's clipboard back first, or this paste
         // would save the last dictation as "the user's clipboard".
@@ -62,6 +68,13 @@ public final class PasteboardInjector: TextInjector {
         pending = (snapshot, ourChangeCount, task)
     }
 
+    private func clearLater(restored: Int) {
+        Task { [pasteboard, concealedClearAfter] in
+            try? await Task.sleep(for: concealedClearAfter)
+            if pasteboard.changeCount == restored { pasteboard.clearContents() }
+        }
+    }
+
     /// Puts the user's clipboard back now, unless something else has written it since.
     func restorePending() {
         guard let pending else { return }
@@ -69,6 +82,7 @@ public final class PasteboardInjector: TextInjector {
         pending.task.cancel()
         if pasteboard.changeCount == pending.changeCount {
             pending.snapshot.restore(to: pasteboard)
+            if pending.snapshot.isConcealed { clearLater(restored: pasteboard.changeCount) }
         } else {
             Self.log.info("clipboard changed during paste; not restoring")
         }

@@ -25,12 +25,7 @@ struct PasteboardInjectorTests {
 
     private func injector(_ sender: RecordingKeySender, secure: Bool = false) -> PasteboardInjector {
         PasteboardInjector(pasteboard: pasteboard, keySender: sender,
-                           restoreDelay: .milliseconds(20), isSecureInputActive: { secure })
-    }
-
-    /// The clipboard comes back after the restore delay.
-    private func settle() async {
-        try? await Task.sleep(for: .milliseconds(80))
+                           restoreDelay: .milliseconds(20), secureInput: { secure ? SecureInputBlock(app: "Microsoft Edge") : nil })
     }
 
     /// The dictation is done the moment ⌘V is sent: restoring the clipboard doesn't hold it up.
@@ -38,7 +33,7 @@ struct PasteboardInjectorTests {
         pasteboard.clearContents()
         pasteboard.setString("previous", forType: .string)
         let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
-                                        restoreDelay: .seconds(5), isSecureInputActive: { false })
+                                        restoreDelay: .seconds(5), secureInput: { nil })
         let start = ContinuousClock.now
         try await paster.inject("dictated text")
         #expect(ContinuousClock.now - start < .milliseconds(500))
@@ -53,7 +48,7 @@ struct PasteboardInjectorTests {
         pasteboard.setString("previous", forType: .string)
         let sender = RecordingKeySender(pasteboard: pasteboard)
         let paster = PasteboardInjector(pasteboard: pasteboard, keySender: sender,
-                                        restoreDelay: .seconds(5), isSecureInputActive: { false })
+                                        restoreDelay: .seconds(5), secureInput: { nil })
         try await paster.inject("first")
         try await paster.inject("second")
         #expect(sender.seenAtPaste == ["first", "second"])
@@ -67,11 +62,10 @@ struct PasteboardInjectorTests {
         let sender = RecordingKeySender(pasteboard: pasteboard)
 
         try await injector(sender).inject("dictated text")
-        await settle()
 
         #expect(sender.seenAtPaste == ["dictated text"])
         #expect(sender.transientAtPaste == [true])
-        #expect(pasteboard.string(forType: .string) == "previous")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "previous" })
     }
 
     @Test func skipsRestoreWhenSomethingElseWroteToClipboard() async throws {
@@ -83,8 +77,10 @@ struct PasteboardInjectorTests {
             pb.setString("copied by user", forType: .string)
         }
 
-        try await injector(sender).inject("dictated text")
-        await settle()
+        let paster = injector(sender)
+        try await paster.inject("dictated text")
+        // Run the restore now instead of waiting for its timer: it must see the change and skip.
+        paster.restorePending()
 
         #expect(pasteboard.string(forType: .string) == "copied by user")
     }
@@ -94,7 +90,7 @@ struct PasteboardInjectorTests {
         pasteboard.setString("previous", forType: .string)
         let sender = RecordingKeySender(pasteboard: pasteboard)
 
-        await #expect(throws: InjectionError.secureInputActive) {
+        await #expect(throws: InjectionError.secureInputActive(app: "Microsoft Edge")) {
             try await injector(sender, secure: true).inject("secret")
         }
         #expect(sender.seenAtPaste.isEmpty)
@@ -112,9 +108,8 @@ struct PasteboardInjectorTests {
         let before = PasteboardSnapshot.capture(pasteboard)
 
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
 
-        #expect(PasteboardSnapshot.capture(pasteboard) == before)
+        #expect(await waitUntil { PasteboardSnapshot.capture(pasteboard) == before })
         #expect(pasteboard.data(forType: .png) == png)
     }
 
@@ -128,16 +123,14 @@ struct PasteboardInjectorTests {
         let before = pasteboard.pasteboardItems?.first?.types
 
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
 
-        #expect(pasteboard.pasteboardItems?.first?.types == before)
+        #expect(await waitUntil { pasteboard.pasteboardItems?.first?.types == before })
     }
 
     @Test func emptyClipboardStaysEmptyAfterPaste() async throws {
         pasteboard.clearContents()
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
-        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(await waitUntil { pasteboard.string(forType: .string) == nil })
     }
 
     @Test func pastesSwedishCharactersExactly() async throws {
@@ -146,5 +139,33 @@ struct PasteboardInjectorTests {
         let text = "Hej! Kan du skicka rapporten – på fredag? Åsa, Ärla & Örjan."
         try await injector(sender).inject(text)
         #expect(sender.seenAtPaste == [text])
+    }
+
+    /// A password manager's concealed item put back after a paste has a new change count, so the
+    /// manager's own timer skips it: Wiska removes it after a while instead.
+    @Test func aConcealedClipboardPutBackIsClearedLater() async throws {
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString("s3cret", forType: .string)
+        item.setData(Data(), forType: PasteboardInjector.concealedType)
+        pasteboard.writeObjects([item])
+        let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
+                                        restoreDelay: .milliseconds(20), concealedClearAfter: .milliseconds(100),
+                                        secureInput: { nil })
+        try await paster.inject("dictated text")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "s3cret" })
+        #expect(await waitUntil { pasteboard.string(forType: .string) == nil })
+    }
+
+    @Test func aPlainClipboardPutBackStays() async throws {
+        pasteboard.clearContents()
+        pasteboard.setString("plain", forType: .string)
+        let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
+                                        restoreDelay: .milliseconds(20), concealedClearAfter: .milliseconds(50),
+                                        secureInput: { nil })
+        try await paster.inject("dictated text")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "plain" })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pasteboard.string(forType: .string) == "plain")
     }
 }

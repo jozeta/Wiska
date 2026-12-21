@@ -16,14 +16,17 @@ struct DictationControllerTests {
     func makeController(maxDuration: Duration = .seconds(300), releaseTail: Duration = .zero,
                         silence: TimeInterval = 30, showPreview: Bool = true,
                         frontmostApp: (@MainActor () -> String?)? = nil, copier: (any TextInjector)? = nil,
+                        passwordFieldCopier: (any TextInjector)? = nil,
+                        secureInput: @escaping @MainActor () -> SecureInputBlock? = { nil },
                         provider: (@MainActor (LanguageChoice) -> any Transcriber)? = nil) -> DictationController {
         let transcriber = transcriber
         return DictationController(
             audio: audio, transcriber: provider ?? { _ in transcriber }, cleaner: cleaner, injector: injector,
             contextProvider: { DictationContext(appBundleID: "com.apple.TextEdit") },
             handsFreeSilence: { silence }, showPreview: { showPreview }, selection: selection, editor: editor,
-            commands: { [commandList] in commandList.value },
+            commands: { [commandList] in commandList.value }, secureInput: secureInput,
             frontmostApp: frontmostApp ?? { "com.apple.TextEdit" }, copier: copier,
+            passwordFieldCopier: passwordFieldCopier,
             maxDuration: maxDuration, noticeDuration: .seconds(60), releaseTail: releaseTail
         )
     }
@@ -227,13 +230,36 @@ struct DictationControllerTests {
         }
     }
 
-    @Test func secureInputFailsWithSecureInput() async {
-        injector.error = .secureInputActive
+    /// A password field where the text would go: nothing is typed, but the dictation isn't lost
+    /// either: it's copied (concealed), and the failure names the app.
+    @Test func secureInputCopiesTheTextAndNamesTheApp() async {
+        injector.error = .secureInputActive(app: "Microsoft Edge")
+        let copier = FakeInjector()
+        let controller = makeController(passwordFieldCopier: copier)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        // As said, not cleaned: a dictated password must paste exactly ("Hunter two." wouldn't log in).
+        #expect(copier.injected == ["hello world"])
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
+    }
+
+    @Test func secureInputWithoutACopierSaysSo() async {
+        injector.error = .secureInputActive(app: nil)
         let controller = makeController()
         controller.handle(en)
         controller.handle(.finish)
         await controller.currentTask?.value
-        #expect(controller.state == .failed(.secureInput))
+        #expect(controller.state == .failed(.secureInput(app: nil, copied: false)))
+    }
+
+    @Test func secureInputMessages() {
+        #expect(DictationFailure.secureInput(app: "Microsoft Edge", copied: true).message
+            == "Password field in Microsoft Edge — copied, press ⌘V")
+        #expect(DictationFailure.secureInput(app: nil, copied: true).message == "Password field — copied, press ⌘V")
+        #expect(DictationFailure.secureInput(app: "Microsoft Edge", copied: false).message
+            == "Can't type into a password field in Microsoft Edge")
+        #expect(DictationFailure.secureInput(app: nil, copied: false).message == "Can't type into a password field")
     }
 
     @Test func microphoneFailureFailsImmediately() {
@@ -394,7 +420,7 @@ struct DictationControllerTests {
         let controller = makeController()
         let records = recording(controller)
 
-        injector.error = .secureInputActive
+        injector.error = .secureInputActive(app: nil)
         controller.handle(en); controller.handle(.finish); await controller.currentTask?.value
 
         injector.error = nil
@@ -624,10 +650,10 @@ struct DictationControllerTests {
         selection.text = nil
         let controller = DictationController(
             audio: audio, transcriber: { [transcriber] _ in transcriber }, cleaner: cleaner, injector: injector,
-            selection: selection, editor: editor, isSecureInput: { true }, noticeDuration: .seconds(60),
-            releaseTail: .zero)
+            selection: selection, editor: editor, secureInput: { SecureInputBlock(app: "Microsoft Edge") },
+            noticeDuration: .seconds(60), releaseTail: .zero)
         await runCommand(controller)
-        #expect(controller.state == .failed(.secureInput))
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: false)))
         #expect(selection.contextReads == 0)
         #expect(editor.writes.isEmpty)
     }
@@ -680,10 +706,10 @@ struct DictationControllerTests {
     @Test func commandInASecureFieldSaysSo() async {
         let controller = DictationController(
             audio: audio, transcriber: { [transcriber] _ in transcriber }, cleaner: cleaner, injector: injector,
-            selection: selection, editor: editor, isSecureInput: { true }, noticeDuration: .seconds(60),
-            releaseTail: .zero)
+            selection: selection, editor: editor, secureInput: { SecureInputBlock(app: "Microsoft Edge") },
+            noticeDuration: .seconds(60), releaseTail: .zero)
         await runCommand(controller)
-        #expect(controller.state == .failed(.secureInput))
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: false)))
         #expect(selection.reads == 0)
         #expect(editor.calls.isEmpty)
     }
@@ -787,7 +813,70 @@ struct DictationControllerTests {
         #expect(copier.injected == ["cleaned: hello world"])
         #expect(controller.copiedInsteadOfPasting)
         #expect(controller.state == .idle)
-        #expect(records.value.map(\.pasted) == [false])
+        #expect(records.value.map(\.pasted) == [true])   // like "Copy to clipboard only": the text was delivered
+    }
+
+    /// Dictated into a password field, then the user switched apps: the text is no plain copy in
+    /// History, but the concealed password-field copy, like a refused paste.
+    @Test func appChangedAfterAPasswordFieldUsesTheConcealedCopy() async {
+        let copier = FakeInjector(), passwordCopier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier,
+                                        passwordFieldCopier: passwordCopier,
+                                        secureInput: { SecureInputBlock(app: "Microsoft Edge") })
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(copier.injected.isEmpty)
+        #expect(passwordCopier.injected == ["hello world"])
+        #expect(records.value.isEmpty)
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
+    }
+
+    /// Secure input on with a field Accessibility can't read is no known password field: the app
+    /// change copies the cleaned text as usual.
+    @Test func appChangedWithAnUnknownFieldCopiesAsUsual() async {
+        let copier = FakeInjector(), passwordCopier = FakeInjector()
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier,
+                                        passwordFieldCopier: passwordCopier,
+                                        secureInput: { SecureInputBlock(app: "Microsoft Edge", certain: false) })
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(copier.injected == ["cleaned: hello world"])
+        #expect(passwordCopier.injected.isEmpty)
+    }
+
+    /// A fn+⌃ command started in a password field, then the app changed: the output gets the
+    /// concealed copy too.
+    @Test func commandAfterAPasswordFieldUsesTheConcealedCopyWhenTheAppChanged() async {
+        let copier = FakeInjector(), passwordCopier = FakeInjector()
+        let calls = Box(0)
+        let controller = makeController(frontmostApp: { "com.apple.Safari" }, copier: copier,
+                                        passwordFieldCopier: passwordCopier,
+                                        secureInput: {
+                                            calls.value += 1
+                                            return calls.value == 1 ? SecureInputBlock(app: "Microsoft Edge") : nil
+                                        })
+        await runCommand(controller)
+        #expect(copier.injected.isEmpty)
+        #expect(passwordCopier.injected.count == 1)
+        #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
+    }
+
+    /// Started in a password field, same app ("Copy to clipboard only" never checks secure input
+    /// itself): the concealed copy, never the output injector or History.
+    @Test func startedInAPasswordFieldNeverReachesTheInjector() async {
+        let passwordCopier = FakeInjector()
+        let controller = makeController(passwordFieldCopier: passwordCopier,
+                                        secureInput: { SecureInputBlock(app: "Safari") })
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected.isEmpty)
+        #expect(passwordCopier.injected == ["hello world"])
+        #expect(records.value.isEmpty)
     }
 
     @Test func sameAppPastesAsUsual() async {

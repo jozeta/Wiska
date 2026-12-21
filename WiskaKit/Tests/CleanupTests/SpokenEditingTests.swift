@@ -33,7 +33,7 @@ struct SpokenEditingTests {
         (.swedish, "Jag ska komma imorgon", "Jag ska komma imorgon"),   // "komma" is a verb: not a mark
         (.swedish, "Ett. Två. Radera sista meningen. Tre.", "Ett. Tre."),
         (.german, "Hallo Komma wie geht es dir Fragezeichen", "Hallo, wie geht es dir?"),
-        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3 Komma 5 Euro"),     // a decimal comma
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),     // a decimal comma
         (.french, "Bonjour virgule ça va point d'interrogation", "Bonjour, ça va?"),
         (.french, "Une liste deux-points pommes point-virgule poires", "Une liste: pommes; poires"),
         (.french, "À ce point je pars", "À ce point je pars"),           // "point" only at the end
@@ -90,15 +90,16 @@ struct SpokenEditingTests {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
-    // A number before a mark is a decimal only for comma/point with a number after it too.
+    // A number before a mark is a decimal only for the language's decimal separator with a
+    // number after it too.
     @Test(arguments: [
         (Language.english, "The total is 42 full stop", "The total is 42."),
         (.english, "Can we meet at 5 question mark", "Can we meet at 5?"),
         (.english, "Meet me at 10 comma then lunch", "Meet me at 10, then lunch"),
-        (.swedish, "Det kostar 3 komma 5 kronor", "Det kostar 3 komma 5 kronor"),
+        (.swedish, "Det kostar 3 komma 5 kronor", "Det kostar 3 komma 5 kronor"),   // "komma" isn't a mark
         (.swedish, "Vi ses klockan 5 frågetecken", "Vi ses klockan 5?"),
         (.swedish, "Summan är 42 kommatecken sedan lunch", "Summan är 42, sedan lunch"),
-        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3 Komma 5 Euro"),
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),
         (.german, "Wir treffen uns um 5 Fragezeichen", "Wir treffen uns um 5?"),
         (.german, "Es sind 42 Komma dann Mittag", "Es sind 42, dann Mittag"),
         (.french, "Le total est 42 point final", "Le total est 42."),
@@ -109,13 +110,103 @@ struct SpokenEditingTests {
         (.italian, "Ci vediamo alle 5 punto interrogativo", "Ci vediamo alle 5?"),
         (.portuguese, "O total é 42 ponto final", "O total é 42."),
         (.portuguese, "Até às 5 ponto de interrogação", "Até às 5?"),
-        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3 komma 5 kroner"),
+        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3,5 kroner"),
         (.danish, "Summen er 42 punktum", "Summen er 42."),
-        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3 komma 5 euro"),
+        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
         (.dutch, "Zien we elkaar om 5 vraagteken", "Zien we elkaar om 5?"),
     ])
     func marksAfterNumbers(language: Language, input: String, expected: String) {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // Between two numbers, the language's decimal separator writes a decimal; English never
+    // uses a decimal comma, so there "comma" is a list comma. Other marks convert as usual.
+    @Test(arguments: [
+        (Language.english, "count 1 comma 2 comma 3", "count 1, 2, 3"),
+        (.english, "Chapter 3 full stop 4 pages", "Chapter 3. 4 pages"),
+        (.swedish, "Det kostar 3 kommatecken 5 kronor", "Det kostar 3,5 kronor"),
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),
+        (.german, "Pi ist etwa 3 Komma 14", "Pi ist etwa 3,14"),
+        (.german, "Pi ist etwa 3 Komma 14.", "Pi ist etwa 3,14."),
+        (.french, "Ça coûte 3 virgule 5 euros", "Ça coûte 3,5 euros"),
+        (.spanish, "Cuesta 3 coma 5 euros", "Cuesta 3,5 euros"),
+        (.spanish, "Capítulo 3 punto final 4 páginas", "Capítulo 3. 4 páginas"),
+        (.italian, "Costa 3 virgola 5 euro", "Costa 3,5 euro"),
+        (.portuguese, "Custa 3 vírgula 5 euros", "Custa 3,5 euros"),
+        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3,5 kroner"),
+        // "punkt"/"punktum" are also read out as the dot in versions and addresses: the word stays.
+        (.swedish, "uppdatera till version 2 punkt 1", "uppdatera till version 2 punkt 1"),
+        (.swedish, "adressen är 192 punkt 168 punkt 1 punkt 1", "adressen är 192 punkt 168 punkt 1 punkt 1"),
+        (.danish, "opdater til version 2 punktum 1", "opdater til version 2 punktum 1"),
+        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
+        // A chain of them can't be one decimal number: it's a list.
+        (.german, "Punkte 1 Komma 2 Komma 3", "Punkte 1, 2, 3"),
+        (.german, "Punkte 1 Komma, 2 Komma, 3", "Punkte 1, 2, 3"),   // commas from the recogniser
+        (.french, "les points 1 virgule 2 virgule 3", "les points 1, 2, 3"),
+        (.swedish, "punkterna 4 kommatecken 5 kommatecken 6 och 7", "punkterna 4, 5, 6 och 7"),
+        // Decided per number: a list elsewhere in the dictation leaves a price a decimal.
+        (.german, "Es kostet 3 Komma 5 Euro. Punkte 1 Komma 2 Komma 3", "Es kostet 3,5 Euro. Punkte 1, 2, 3"),
+        (.german, "Punkte 1 Komma 2 Komma 3 und es kostet 3 Komma 5 Euro", "Punkte 1, 2, 3 und es kostet 3,5 Euro"),
+    ])
+    func marksBetweenNumbers(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    /// With the language unknown, each spoken mark keeps what its languages agree on: "Komma" is a
+    /// decimal in German, Danish and Dutch alike, "comma" a list comma in English. Swedish "komma"
+    /// (come) isn't a mark at all, so with Swedish on it stays a word.
+    @Test func marksBetweenNumbersWithMergedRules() {
+        let rules = LanguageRules.merged([.english, .german])
+        #expect(VoiceCommands.apply("count 1 comma 2", rules: rules) == "count 1, 2")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: rules) == "Es kostet 3,5 Euro")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: .merged([.german])) == "Es kostet 3,5 Euro")
+        #expect(VoiceCommands.apply("Det koster 3 komma 5 kroner", rules: .merged([.danish, .dutch])) == "Det koster 3,5 kroner")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: .merged([.german, .swedish])) == "Es kostet 3 Komma 5 Euro")
+    }
+
+    // Spanish "es" ends sentences ("Así es."): it is no abbreviation, so only the last
+    // sentence goes.
+    @Test(arguments: [
+        (Language.spanish, "Así es. Mañana voy al cine borra la última frase", "Así es."),
+        (.spanish, "Eso es. Hoy llueve mucho deshaz eso", "Eso es."),
+        (.spanish, "No lo es. Es tarde. Borra la última frase.", "No lo es."),
+        (.french, "Il est arrivé à 10 h. Il fait beau. Annule ça", "Il est arrivé à 10 h."),
+        (.french, "J'aime le film M. Il est long. Supprime la dernière phrase.", "J'aime le film M."),
+    ])
+    func sentenceEndingWordsAreNoAbbreviations(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // Abbreviations belong to their language: Italian "es." (esempio) is one, Spanish "es" ends
+    // sentences. With merged rules, one that is an ordinary word in any of the languages doesn't count.
+    @Test(arguments: [
+        ([Language.italian], "Ciao. Prendi ad es. il treno. Cancella l'ultima frase", "Ciao."),
+        ([.italian], "Prendi ad es. il treno. Cancella l'ultima frase", ""),
+        ([.italian, .english], "Ciao. Prendi ad es. il treno. Cancella l'ultima frase", "Ciao."),
+        ([.italian, .spanish], "Così è. Prendi ad es. il treno. Cancella l'ultima frase", "Così è. Prendi ad es."),
+        ([.spanish, .italian], "Así es. Mañana voy al cine borra la última frase", "Así es."),
+        ([.english, .swedish], "I like cats. Call Dr. Smith today. Delete last sentence.", "I like cats."),
+        // German "es" (it) ends sentences too.
+        ([.german, .italian], "Ich mache es. Das war gut. Letzten Satz löschen", "Ich mache es."),
+        ([.italian, .german], "Ich mache es. Das war gut. Letzten Satz löschen", "Ich mache es."),
+    ])
+    func abbreviationsArePerLanguage(languages: [Language], input: String, expected: String) {
+        let rules = languages.count == 1 ? languages[0].rules : LanguageRules.merged(languages)
+        #expect(VoiceCommands.apply(input, rules: rules) == expected)
+    }
+
+    // French "M." is Monsieur before a name. Before a capitalised word that starts sentences
+    // ("Il", "Je", "C'est"), it is read as a letter ending the sentence ("le film M. Il est
+    // long."): a name like "M. Le Pen" is then cut, the price of keeping titles like "M" intact.
+    @Test(arguments: [
+        ("Il a vu M. Dupont. Supprime la dernière phrase", ""),
+        ("Bonjour. Il a vu M. Dupont. Supprime la dernière phrase", "Bonjour."),
+        ("Bonjour. Appelle M. Martin demain. Annule ça", "Bonjour."),
+        ("J'aime le film M. C'est long. Supprime la dernière phrase.", "J'aime le film M."),
+        ("Voici la lettre m. Je pars. Annule ça", "Voici la lettre m."),
+    ])
+    func frenchMonsieurBeforeAName(input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: Language.french.rules) == expected)
     }
 
     // A sentence starts after .!? followed by a space, not inside a decimal or an abbreviation.
@@ -130,6 +221,9 @@ struct SpokenEditingTests {
         (.german, "Ich mag Katzen. Ruf Hr. Müller an. Letzten Satz löschen.", "Ich mag Katzen."),
         (.german, "Ich mag Katzen. Kauf Obst, z.B. Äpfel. Mach das rückgängig", "Ich mag Katzen."),
         (.french, "J'aime les chats. Ça coûte 3.5 euros. Supprime la dernière phrase.", "J'aime les chats."),
+        (.french, "J'aime les chats. Appelle Mme. Durand. Supprime la dernière phrase.", "J'aime les chats."),
+        (.italian, "Mi piacciono i gatti. Chiama il Sig. Rossi. Cancella l'ultima frase.", "Mi piacciono i gatti."),
+        (.italian, "Mi piacciono i gatti. Compra frutta, ad es. mele. Annulla quello", "Mi piacciono i gatti."),
         (.spanish, "Me gustan los gatos. Llama al Sr. García. Borra la última frase.", "Me gustan los gatos."),
         (.italian, "Mi piacciono i gatti. Costa 3.5 euro. Annulla quello", "Mi piacciono i gatti."),
         (.portuguese, "Gosto de gatos. Liga ao Dr. Silva. Apaga a última frase.", "Gosto de gatos."),

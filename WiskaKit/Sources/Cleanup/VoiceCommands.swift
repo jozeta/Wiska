@@ -16,7 +16,8 @@ public enum VoiceCommands {
             result = String(result[cut...])
         }
         result = deleteSentences(rules.deleteSentence, in: result,
-                                 blockedAfter: rules.determiners.union(rules.infinitiveMarkers))
+                                 blockedAfter: rules.determiners.union(rules.infinitiveMarkers),
+                                 abbreviations: rules.abbreviations)
         result = punctuate(result, marks: rules.spokenMarks, determiners: rules.determiners)
         result = replace(rules.newParagraph, in: result, with: "\n\n", blockedAfter: rules.determiners)
         result = replace(rules.newLine, in: result, with: "\n", blockedAfter: rules.determiners)
@@ -61,14 +62,15 @@ public enum VoiceCommands {
 
     /// "I like cats. I hate dogs. Delete last sentence." → "I like cats.": each command removes
     /// itself and the sentence before it, left to right.
-    private static func deleteSentences(_ phrases: [String], in text: String, blockedAfter blocked: Set<String>) -> String {
+    private static func deleteSentences(_ phrases: [String], in text: String, blockedAfter blocked: Set<String>,
+                                        abbreviations: Abbreviations) -> String {
         guard !phrases.isEmpty else { return text }
         var result = text
         while let command = commandMatches(phrases, in: result, blockedAfter: blocked).first {
             let before = result[..<command.lowerBound]
             // The sentence's own closing mark isn't its start: skip it, then find the one before.
             let body = before.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".!?")))
-            let start = sentenceStart(in: body)
+            let start = sentenceStart(in: body, abbreviations: abbreviations)
             let kept = String(body[..<start]).trimmingCharacters(in: .whitespaces)
             let rest = String(result[command.upperBound...]).trimmingCharacters(in: .whitespaces)
             result = [kept, rest].filter { !$0.isEmpty }.joined(separator: " ")
@@ -76,23 +78,10 @@ public enum VoiceCommands {
         return result
     }
 
-    /// Common abbreviations in the supported languages whose final dot doesn't end a sentence.
-    /// Ones that often end a sentence ("etc.", "m.m.", "ecc.") are left out on purpose.
-    private static let abbreviations: Set<String> = [
-        "dr.", "mr.", "mrs.", "ms.", "st.", "e.g.", "i.e.", "vs.", "prof.",   // English
-        "bl.a.", "t.ex.", "d.v.s.", "dvs.", "s.k.", "resp.",                  // Swedish
-        "z.b.", "hr.", "fr.", "bzw.", "d.h.", "u.a.", "ca.",                  // German
-        "m.", "mme.", "mlle.", "cf.",                                         // French
-        "sr.", "sra.", "srta.", "dra.", "ud.", "p.ej.",                       // Spanish
-        "sig.", "dott.", "es.",                                               // Italian
-        "srs.", "exa.", "p.ex.",                                              // Portuguese
-        "f.eks.", "hhv.", "evt.",                                             // Danish
-        "dhr.", "mevr.", "bijv.", "o.a.", "d.w.z.",                           // Dutch
-    ]
-
     /// Where the last sentence in `body` starts: after the last newline, or after a .!? that is
-    /// followed by whitespace and doesn't close an abbreviation ("3.5", "Dr. Smith" don't count).
-    private static func sentenceStart(in body: String) -> String.Index {
+    /// followed by whitespace and doesn't close one of the language's abbreviations ("3.5",
+    /// "Dr. Smith" don't count).
+    private static func sentenceStart(in body: String, abbreviations: Abbreviations) -> String.Index {
         var index = body.endIndex
         while index > body.startIndex {
             let current = body.index(before: index)
@@ -102,8 +91,9 @@ public enum VoiceCommands {
             guard ".!?".contains(character), index < body.endIndex, body[index].isWhitespace else { continue }
             if character == "." {
                 let wordStart = body[..<current].lastIndex(where: \.isWhitespace).map(body.index(after:)) ?? body.startIndex
-                let word = body[wordStart...current].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "(\"'“‘«"))
-                if abbreviations.contains(word) { continue }
+                let word = body[wordStart...current].trimmingCharacters(in: CharacterSet(charactersIn: "(\"'“‘«"))
+                let next = body[index...].drop(while: \.isWhitespace).prefix { !$0.isWhitespace }
+                if abbreviations.contains(word, before: next) { continue }
             }
             return index
         }
@@ -118,14 +108,29 @@ public enum VoiceCommands {
             .sorted { $0.phrase.count > $1.phrase.count }
         for (phrase, mark) in ordered {
             let blocked = (mark.isNoun ? determiners : []).union(mark.proseAfter)
+            // "1 Komma 2 Komma 3" can't be one decimal number: a chain of them is a list. Found as
+            // character offsets before any change; matches are handled back to front, so the text
+            // before each match (and its offset) is still the same.
+            let chains = mark.betweenNumbers == .decimal ? numberChains(phrase, in: result) : []
             for range in commandMatches([phrase], in: result, blockedAfter: blocked,
                                         adjectives: mark.adjectives, determiners: determiners).reversed() {
                 let atEnd = range.upperBound == result.endIndex
                 if mark.onlyAtEnd && !atEnd { continue }
-                // A comma or point between two numbers is a decimal ("3 Komma 5"), not a mark.
-                if ",.".contains(mark.mark), isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
-                   isNumber(result[range.upperBound...].split(whereSeparator: \.isWhitespace).first) { continue }
                 let after = result[range.upperBound...]
+                if isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
+                   isNumber(after.split(whereSeparator: \.isWhitespace).first?.trimmingSuffix(".,;:!?")) {
+                    let offset = result.distance(from: result.startIndex, to: range.lowerBound)
+                    let inList = chains.contains { $0.contains(offset) }
+                    switch inList ? .mark : mark.betweenNumbers {
+                    case .decimal:   // "3 Komma 5" → "3,5"
+                        result = String(result[..<range.lowerBound]) + mark.mark + after
+                        continue
+                    case .unknown where ",.".contains(mark.mark):   // decimal or mark: keep the word
+                        continue
+                    case .mark, .unknown:
+                        break
+                    }
+                }
                 var next = String(after)
                 if ".?!".contains(mark.mark), let first = next.first, first.isLetter {
                     next = first.uppercased() + next.dropFirst()
@@ -134,6 +139,22 @@ public enum VoiceCommands {
             }
         }
         return result
+    }
+
+    /// Where three or more numbers are joined by `phrase` ("1 komma 2 komma 3"), as character offsets.
+    private static func numberChains(_ phrase: String, in text: String) -> [Range<Int>] {
+        let joiner = phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+            .joined(separator: "\\s+")
+        // The separators `commandMatches` takes around a phrase: the recogniser's own commas too.
+        let pattern = "(?i)(?<![\\w,.])\\d+(?:[\\s,]+\(joiner)[\\s,.;:!?]+\\d+){2,}"
+        var chains: [Range<Int>] = []
+        var searchStart = text.startIndex
+        while let found = text.range(of: pattern, options: .regularExpression, range: searchStart..<text.endIndex) {
+            chains.append(text.distance(from: text.startIndex, to: found.lowerBound)
+                          ..< text.distance(from: text.startIndex, to: found.upperBound))
+            searchStart = found.upperBound
+        }
+        return chains
     }
 
     private static func isNumber(_ word: Substring?) -> Bool {
@@ -149,5 +170,14 @@ public enum VoiceCommands {
             result.replaceSubrange(range, with: replacement)
         }
         return result
+    }
+}
+
+private extension Substring {
+    /// Drops trailing characters from `characters` ("14." → "14").
+    func trimmingSuffix(_ characters: String) -> Substring {
+        var end = endIndex
+        while end > startIndex, characters.contains(self[index(before: end)]) { end = index(before: end) }
+        return self[..<end]
     }
 }

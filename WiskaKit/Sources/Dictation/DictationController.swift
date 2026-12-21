@@ -51,7 +51,9 @@ public final class DictationController {
     private let editor: (any TextEditor)?
     private let commands: @MainActor () -> [SavedCommand]
     /// A password field has focus: nothing may be read or pasted there.
-    private let isSecureInput: @MainActor () -> Bool
+    private let secureInput: @MainActor () -> SecureInputBlock?
+    /// Where a dictation that would have gone into a password field is kept (concealed).
+    private let passwordFieldCopier: (any TextInjector)?
     /// The app in front now (bundle ID), compared with the one dictation started in.
     private let frontmostApp: @MainActor () -> String?
     /// Takes the text when the app changed meanwhile; without it the check is off.
@@ -62,6 +64,9 @@ public final class DictationController {
 
     private var activeTranscriber: (any Transcriber)?
     private var context = DictationContext()
+    /// Secure input as the dictation started (a password field focused): kept for when the user
+    /// switches apps before the paste, which skips the paste's own check.
+    private var secureAtStart: SecureInputBlock?
     private var capturedSamples = 0
     private var sessionTask: Task<any TranscriptionSession, Error>?
     /// The session being waited for after fn was released (a model download can take minutes).
@@ -88,9 +93,10 @@ public final class DictationController {
         selection: (any SelectionReader)? = nil,
         editor: (any TextEditor)? = nil,
         commands: @escaping @MainActor () -> [SavedCommand] = { [] },
-        isSecureInput: @escaping @MainActor () -> Bool = { false },
+        secureInput: @escaping @MainActor () -> SecureInputBlock? = { nil },
         frontmostApp: @escaping @MainActor () -> String? = { nil },
         copier: (any TextInjector)? = nil,
+        passwordFieldCopier: (any TextInjector)? = nil,
         maxDuration: Duration = .seconds(300),
         noticeDuration: Duration = .milliseconds(1_500),
         releaseTail: Duration = .milliseconds(150)
@@ -105,7 +111,8 @@ public final class DictationController {
         self.selection = selection
         self.editor = editor
         self.commands = commands
-        self.isSecureInput = isSecureInput
+        self.secureInput = secureInput
+        self.passwordFieldCopier = passwordFieldCopier
         self.frontmostApp = frontmostApp
         self.copier = copier
         self.maxDuration = maxDuration
@@ -174,6 +181,7 @@ public final class DictationController {
         endHandsFree()
         endPreview()
         context = contextProvider()
+        secureAtStart = nil
         let capture: AudioCapture
         do {
             capture = try audio.start()
@@ -182,6 +190,8 @@ public final class DictationController {
             fail(.audio(String(describing: error)))
             return
         }
+        // After the mic started: Accessibility may be slow to answer, and speech mustn't wait.
+        secureAtStart = secureInput()
         currentChoice = choice
         // Chosen once per dictation, for its language: changing engines mid-hold affects the next one.
         let transcriber = transcriberProvider(choice)
@@ -303,14 +313,18 @@ public final class DictationController {
             }
             guard !Task.isCancelled else { return }
             state = .injecting
+            try refuseIfStartedInAPasswordField()
             if try await copyIfAppChanged(finalText) {
                 state = .idle
-                record(transcript, finalText, pasted: false)
+                // Delivered, like "Copy to clipboard only": not a failed paste in History or the stats.
+                record(transcript, finalText, pasted: true)
                 return
             }
             try await injector.inject(finalText)
-        } catch InjectionError.secureInputActive {
-            fail(.secureInput)
+        } catch InjectionError.secureInputActive(let app) {
+            // Not typed, but not lost: copied, concealed, and not kept in History (it may be a password).
+            // As said, not cleaned: a dictated password must paste exactly as spoken.
+            fail(.secureInput(app: app, copied: await copyForPasswordField(transcript.text)))
             return
         } catch {
             guard !Task.isCancelled else { return }
@@ -336,8 +350,8 @@ public final class DictationController {
     private func runCommand(_ transcript: Transcript) async {
         isCommand = false
         // Checked first: in a password field nothing may be read.
-        guard !isSecureInput() else {
-            fail(.secureInput)
+        if let block = secureInput() {
+            fail(.secureInput(app: block.app, copied: false))
             return
         }
         guard let selection, let editor else {
@@ -349,8 +363,8 @@ public final class DictationController {
         let selected = await selection.selectedText()
         let writing = selected == nil
         let start = ContinuousClock.now
+        var output = ""   // kept for the catch: a password field's refusal copies it
         do {
-            let output: String
             if let selected {
                 state = .editing
                 Self.log.notice("command: edit \(Log.words(selected)) selected words\(saved, privacy: .public)")
@@ -362,6 +376,7 @@ public final class DictationController {
                 output = try await editor.write(instruction: instruction, context: context, language: transcript.language)
             }
             state = .injecting
+            try refuseIfStartedInAPasswordField()
             if try await copyIfAppChanged(output) {
                 state = .idle
                 return
@@ -376,8 +391,8 @@ public final class DictationController {
             fail(writing ? .writeFailed : .editFailed); return
         } catch EditError.refused {
             fail(.editRefused); return
-        } catch InjectionError.secureInputActive {
-            fail(.secureInput); return
+        } catch InjectionError.secureInputActive(let app) {
+            fail(.secureInput(app: app, copied: await copyForPasswordField(output))); return
         } catch {
             fail(.injection(String(describing: error))); return
         }
@@ -387,14 +402,40 @@ public final class DictationController {
     /// Another app came to the front while the text was being prepared (a model download, a slow
     /// cleanup): pasting there would put the text somewhere the user didn't dictate into, so it goes
     /// to the clipboard instead. Returns whether it did.
+    /// Started in a password field: the concealed copy, never a plain one recorded in History,
+    /// whether the app changed since or the output mode is "Copy to clipboard only" (which, unlike
+    /// the paste, doesn't check secure input itself).
+    private func refuseIfStartedInAPasswordField() throws {
+        if let block = secureAtStart, block.certain {
+            throw InjectionError.secureInputActive(app: block.app)
+        }
+    }
+
+    private func appChanged() -> Bool {
+        guard let started = context.appBundleID, let now = frontmostApp() else { return false }
+        return now != started
+    }
+
     private func copyIfAppChanged(_ text: String) async throws -> Bool {
-        guard let copier, let started = context.appBundleID, let now = frontmostApp(), now != started else {
+        guard let copier, appChanged(), let started = context.appBundleID, let now = frontmostApp() else {
             return false
         }
         Self.log.notice("app changed since dictation started (\(started, privacy: .public) → \(now, privacy: .public)); copied instead of pasting")
         try await copier.inject(text)
         copiedInsteadOfPasting = true
         return true
+    }
+
+    /// Puts text that a password field refused on the clipboard, marked concealed. Returns whether it did.
+    private func copyForPasswordField(_ text: String) async -> Bool {
+        guard let passwordFieldCopier, !text.isEmpty else { return false }
+        do {
+            try await passwordFieldCopier.inject(text)
+            return true
+        } catch {
+            Self.log.error("copy after a password field refused: \(Log.summary(error), privacy: .public)")
+            return false
+        }
     }
 
     /// fn tapped (or fn+Esc) while the speech model was still downloading or loading: drop this

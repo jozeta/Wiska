@@ -87,4 +87,37 @@ struct LanguageRulesTests {
         #expect(!Language.dutch.rules.questionWords.contains("zijn"))
         #expect(Language.english.rules.ambiguousQuestionWords.isSuperset(of: ["do", "can"]))
     }
+
+    /// Every language can tell an indirect question ("tell me what…", "whether").
+    @Test(arguments: Language.allCases)
+    func everyLanguageHasIndirectQuestionWords(language: Language) {
+        #expect(!language.rules.indirectQuestionWords.isEmpty)
+        #expect(LanguageRules.merged([.english, language]).indirectQuestionWords
+            .isSuperset(of: language.rules.indirectQuestionWords))
+    }
+
+    @Test func selfCorrectionsStartWithANegation() {
+        for language in Language.allCases {
+            for phrase in language.rules.selfCorrections {
+                #expect(language.rules.negationWords.contains(phrase[0]), "\(phrase) in \(language)")
+            }
+        }
+        #expect(LanguageRules.default.selfCorrections.contains(["no", "wait"]))
+    }
+
+    /// Every language can tell an indirect question's lead-in ("tell me", "berätta") and a
+    /// self-correction ("I mean", "jag menar").
+    @Test(arguments: Language.allCases)
+    func everyLanguageHasQuestionLeadInsAndCorrectionMarkers(language: Language) {
+        let rules = language.rules
+        #expect(!rules.indirectQuestionLeadIns.isEmpty)
+        #expect(!rules.correctionMarkers.isEmpty)
+        #expect(rules.indirectQuestionLeadIns.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 == $0.lowercased() } })
+        let merged = LanguageRules.merged([.english, language])
+        #expect(rules.indirectQuestionLeadIns.allSatisfy(merged.indirectQuestionLeadIns.contains))
+        #expect(rules.correctionMarkers.allSatisfy(merged.correctionMarkers.contains))
+        #expect(rules.postverbalNegations.isSubset(of: rules.negationWords))
+        #expect(!rules.subjectPronouns.isEmpty && rules.subjectPronouns.allSatisfy { $0 == $0.lowercased() })
+        #expect(rules.subjectPronouns.isSubset(of: merged.subjectPronouns))
+    }
 }

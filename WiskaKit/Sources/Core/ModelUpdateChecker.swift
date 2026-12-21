@@ -6,6 +6,12 @@ import Observation
 public protocol UpdatableModelStore: AnyObject {
     var isInstalled: Bool { get }
     var isDownloading: Bool { get }
+    /// The last download failed (the card offers "Try again"); false after a cancel.
+    var downloadFailed: Bool { get }
+    /// How many downloads have failed so far (not cancelled ones).
+    var failedDownloads: Int { get }
+    /// How many downloads have been cancelled so far.
+    var cancelledDownloads: Int { get }
     /// The installed files' fingerprint (or an older repo sha); nil when not recorded.
     var installedRevision: String? { get }
     /// When the installed model finished downloading.
@@ -49,8 +55,22 @@ public final class ModelUpdateChecker {
 
     public private(set) var state: State = .idle
     /// "Download update" is replacing the installed model: the store's download hook is an update,
-    /// not a first install.
+    /// not a first install. It stays set until a download completes, also after the update failed or
+    /// was cancelled: the update already removed the old model, so the card's "Try again" finishes it.
     public private(set) var isUpdating = false
+    /// Whether the model was in use when its update started: a failed download may have put the
+    /// user's choice back meanwhile (Gemma → Apple), and the finished update restores it.
+    @ObservationIgnored private var wasInUse = false
+    /// The store's failure count when the update started: more since means it failed (and
+    /// "Try again" finishes it), also if the retry began before the watcher looked.
+    @ObservationIgnored private var failuresBefore = 0
+    /// The store's cancel count when the update started: a cancel since (also of "Try again") ends
+    /// the update, and the card's plain "Download" is a first install.
+    @ObservationIgnored private var cancelsBefore = 0
+    @ObservationIgnored private let inUse: @MainActor () -> Bool
+    /// A failed download puts the choice back (Gemma → Apple): then the choice from when the
+    /// update started is the user's. Otherwise the choice now is (KB-Whisper is switched only by them).
+    @ObservationIgnored private let failureResetsChoice: Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
     @ObservationIgnored private let interval: @MainActor () -> Int
@@ -61,12 +81,15 @@ public final class ModelUpdateChecker {
 
     public init(store: any UpdatableModelStore, source: any ModelRevisionSource,
                 interval: @escaping @MainActor () -> Int, lastCheck: @escaping @MainActor () -> Date?,
-                setLastCheck: @escaping @MainActor (Date) -> Void) {
+                setLastCheck: @escaping @MainActor (Date) -> Void,
+                inUse: @escaping @MainActor () -> Bool = { true }, failureResetsChoice: Bool = false) {
         self.store = store
         self.source = source
         self.interval = interval
         self.lastCheck = lastCheck
         self.setLastCheck = setLastCheck
+        self.inUse = inUse
+        self.failureResetsChoice = failureResetsChoice
     }
 
     /// A different fingerprint of the installed files is an update. Without one (an empty marker, or
@@ -125,10 +148,30 @@ public final class ModelUpdateChecker {
         return true
     }
 
+    /// For the store's download hook: what to do with the model just downloaded. A first install is
+    /// selected; an update (also one finished through "Try again") is used again if it was in use
+    /// when the update started. Ends the replacement, so a later download is a first install again.
+    public func downloadCompleted() -> DownloadedModelAction {
+        defer { isUpdating = false }
+        let isUpdating = isUpdating && store.cancelledDownloads == cancelsBefore
+        // A failure may have put the choice back (Gemma → Apple): then the choice from the start
+        // counts. Otherwise the choice now does: the user may have changed it during the download.
+        let inUse = failureResetsChoice && store.failedDownloads > failuresBefore ? wasInUse : inUse()
+        return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && inUse)
+    }
+
+    /// The user removed the model: a later download is a first install.
+    public func modelRemoved() {
+        isUpdating = false
+    }
+
     /// Replaces the installed model (Parakeet is unavailable meanwhile), then checks again: the
     /// download fetches whatever is current, and the check records exactly that.
     public func downloadUpdate() {
         guard case .updateAvailable = state else { return }
+        wasInUse = inUse()
+        failuresBefore = store.failedDownloads
+        cancelsBefore = store.cancelledDownloads
         store.remove()
         isUpdating = true
         store.startDownload()
@@ -136,9 +179,14 @@ public final class ModelUpdateChecker {
         Task { [weak self] in
             guard let self else { return }
             while store.isDownloading { try? await Task.sleep(for: .milliseconds(200)) }
+            // Failed: still replacing, until "Try again" completes. Cancelled: a first install again
+            // (`downloadCompleted` also goes by the store's counts, for a retry this doesn't see).
+            guard store.isInstalled else {
+                if !store.downloadFailed { isUpdating = false }
+                return
+            }
             isUpdating = false
             // Quietly: offline right after a successful download isn't worth an error on the card.
-            guard store.isInstalled else { return }
             do { try await check(now: Date()) } catch {
                 Self.log.notice("re-check after the update failed: \(String(describing: error), privacy: .public)")
             }
