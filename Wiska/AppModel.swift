@@ -237,10 +237,12 @@ final class AppModel {
         }
         controller.onDictationFinished = { [weak self] record in
             guard let self else { return }
-            if record.pasted && !settings.firstDictationDone { settings.firstDictationDone = true }
+            // Copied because the app changed: delivered (History, stats), but nothing appeared in a field.
+            let inField = record.pasted && !controller.copiedInsteadOfPasting
+            if inField && !settings.firstDictationDone { settings.firstDictationDone = true }
             history?.add(record, retention: settings.historyRetention)
             if !record.finalText.isEmpty { lastDictationText = record.finalText }
-            if record.pasted && settings.outputMode == .insert && settings.learnFromCorrections {
+            if inField && settings.outputMode == .insert && settings.learnFromCorrections {
                 watchForCorrections(of: record.finalText)
             }
             if !record.finalText.isEmpty, let app = record.appBundleID, app != Bundle.main.bundleIdentifier {
