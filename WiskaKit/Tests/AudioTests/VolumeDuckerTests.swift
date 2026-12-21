@@ -3,28 +3,35 @@ import Testing
 
 @MainActor
 final class FakeVolume: OutputVolume {
-    var device: UInt32? = 1
-    var values: [UInt32: Float] = [:]
+    var device: String? = "headphones"
+    var values: [String: Float] = [:]
     var settable = true
-    private(set) var sets: [(UInt32, Float)] = []
-    init(_ value: Float?) { if let value { values[1] = value } }
+    /// Bluetooth applies a change a moment later: reads still give the old volume until `apply()`.
+    var applyLater = false
+    private var pending: [String: Float] = [:]
+    private(set) var sets: [(String, Float)] = []
+    init(_ value: Float?) { if let value { values["headphones"] = value } }
     var value: Float? {
-        get { values[1] }
-        set { values[1] = newValue }
+        get { values["headphones"] }
+        set { values["headphones"] = newValue }
     }
-    func defaultDevice() -> UInt32? { device }
-    func volume(of device: UInt32) -> Float? { values[device] }
-    func setVolume(_ volume: Float, of device: UInt32) -> Bool {
+    func defaultDevice() -> String? { device }
+    func volume(of device: String) -> Float? { values[device] }
+    func setVolume(_ volume: Float, of device: String) -> Bool {
         guard settable, values[device] != nil else { return false }
         sets.append((device, volume))
-        values[device] = volume
+        if applyLater { pending[device] = volume } else { values[device] = volume }
         return true
+    }
+    func apply() {
+        for (device, volume) in pending { values[device] = volume }
+        pending = [:]
     }
 }
 
 @MainActor
 final class MemoryStore {
-    var saved: VolumeDucker.Ducked?
+    var saved: [VolumeDucker.Ducked] = []
 }
 
 /// "Lower other sound while dictating": down while listening, back after, never fighting the user.
@@ -106,13 +113,45 @@ struct VolumeDuckerTests {
     /// Headphones unplugged mid-dictation: the headphones get their volume back, not the speakers.
     @Test func theLoweredDeviceIsRestoredAfterTheOutputChanges() {
         let output = FakeVolume(0.6)
-        output.values[2] = 0.5
+        output.values["speakers"] = 0.5
         let ducker = ducker(output)
         ducker.duck()
-        output.device = 2
+        output.device = "speakers"
         ducker.restore()
-        #expect(output.values[1] == 0.6)
-        #expect(output.values[2] == 0.5)
+        #expect(output.values["headphones"] == 0.6)
+        #expect(output.values["speakers"] == 0.5)
+    }
+
+    /// The volume change lands after setVolume returns: restore still recognises Wiska's level.
+    @Test func aChangeAppliedLaterIsStillRestored() {
+        let output = FakeVolume(0.5)
+        output.applyLater = true
+        let ducker = ducker(output)
+        ducker.duck()
+        output.apply()
+        output.applyLater = false
+        ducker.restore()
+        #expect(output.value == 0.5)
+    }
+
+    /// Bluetooth headphones drop out while listening: they get their volume back once they return.
+    @Test func aDeviceThatLeftIsRestoredWhenItReturns() {
+        let output = FakeVolume(0.6)
+        output.values["speakers"] = 0.5
+        let store = MemoryStore()
+        let ducker = ducker(output, store: store)
+        ducker.duck()
+        let lowered = output.value
+        output.values["headphones"] = nil
+        output.device = "speakers"
+        ducker.restore()
+        #expect(!store.saved.isEmpty)   // still owed
+        output.values["headphones"] = lowered
+        output.device = "headphones"
+        ducker.duck()                 // the next dictation
+        ducker.restore()
+        #expect(output.value == 0.6)
+        #expect(store.saved.isEmpty)
     }
 
     /// Wiska quit or crashed while the sound was down: the next launch puts it back.
@@ -120,10 +159,10 @@ struct VolumeDuckerTests {
         let output = FakeVolume(0.8)
         let store = MemoryStore()
         ducker(output, store: store).duck()
-        #expect(store.saved != nil)
+        #expect(!store.saved.isEmpty)
         ducker(output, store: store).restoreLeftover()
         #expect(output.value == 0.8)
-        #expect(store.saved == nil)
+        #expect(store.saved.isEmpty)
     }
 
     @Test func restoringClearsTheSavedState() {
@@ -132,6 +171,6 @@ struct VolumeDuckerTests {
         let ducker = ducker(output, store: store)
         ducker.duck()
         ducker.restore()
-        #expect(store.saved == nil)
+        #expect(store.saved.isEmpty)
     }
 }

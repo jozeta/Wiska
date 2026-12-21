@@ -99,13 +99,13 @@ final class AppModel {
     /// Settings → General → "Lower other sound while dictating".
     @ObservationIgnored private let volumeDucker = VolumeDucker(
         output: SystemOutputVolume(),
-        load: { UserDefaults.standard.data(forKey: "duckedVolume")
-            .flatMap { try? JSONDecoder().decode(VolumeDucker.Ducked.self, from: $0) } },
-        save: { state in
-            if let state, let data = try? JSONEncoder().encode(state) {
-                UserDefaults.standard.set(data, forKey: "duckedVolume")
+        load: { UserDefaults.standard.data(forKey: "duckedVolumes")
+            .flatMap { try? JSONDecoder().decode([VolumeDucker.Ducked].self, from: $0) } ?? [] },
+        save: { states in
+            if !states.isEmpty, let data = try? JSONEncoder().encode(states) {
+                UserDefaults.standard.set(data, forKey: "duckedVolumes")
             } else {
-                UserDefaults.standard.removeObject(forKey: "duckedVolume")
+                UserDefaults.standard.removeObject(forKey: "duckedVolumes")
             }
         })
     /// The last dictation pasted into a field whose cleaned text differs from what was said, for
@@ -768,7 +768,11 @@ final class AppModel {
     /// Settings → History → "Keep history" changed. Off deletes all history: the copy kept for
     /// Paste Last goes too (also without a history store). Later dictations are kept again.
     func retentionChanged() {
-        if settings.historyRetention == .off { lastDictationText = nil }
+        if settings.historyRetention == .off {
+            lastDictationText = nil
+            lastDictationStoredAs = nil
+            lastPaste = nil
+        }
         applyRetention()
     }
 
