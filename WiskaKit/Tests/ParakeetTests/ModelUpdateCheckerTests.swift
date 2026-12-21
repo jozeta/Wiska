@@ -38,10 +38,10 @@ struct ModelUpdateCheckerTests {
         return ParakeetModelStore(directory: dir, downloader: FakeDownloader(installed: true))
     }
 
-    func checker(_ store: ParakeetModelStore) -> ModelUpdateChecker {
+    func checker(_ store: ParakeetModelStore, inUse: Box<Bool> = Box(false)) -> ModelUpdateChecker {
         ModelUpdateChecker(store: store, source: source, interval: { [interval] in interval.value },
                            lastCheck: { [lastCheck] in lastCheck.value },
-                           setLastCheck: { [lastCheck] in lastCheck.value = $0 })
+                           setLastCheck: { [lastCheck] in lastCheck.value = $0 }, inUse: { inUse.value })
     }
 
     @Test func fingerprintCoversOnlyTheInstalledFiles() {
@@ -237,6 +237,50 @@ struct ModelUpdateCheckerTests {
 
     /// The update removed the installed model and then failed: the card offers "Try again", which is a
     /// plain download. Finishing it is still the update, so it must not switch the user's choice.
+    /// The model was in use when its update started; the failure put the choice back (Gemma → Apple,
+    /// so the setting says "not in use" now). The retry's download uses it again.
+    @Test func aRetriedUpdateOfAModelInUseUsesItAgain() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let inUse = Box(true)
+        let checker = checker(store, inUse: inUse)
+        let seen = Box<[DownloadedModelAction]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.downloadCompleted()) }
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        inUse.value = false   // the failed download switched back to Apple
+        downloader.fail = false
+        store.download()
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.load])
+    }
+
+    /// Removing the model ends the replacement: downloading it again is a first install.
+    @Test func removingTheModelEndsTheReplacement() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let checker = checker(store)
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        checker.modelRemoved()
+        #expect(!checker.isUpdating)
+        #expect(checker.downloadCompleted() == .selectAndLoad)
+    }
+
     @Test func aRetryAfterAFailedUpdateIsStillAnUpdate() async throws {
         let downloader = FakeDownloader(installed: true)
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
@@ -247,7 +291,7 @@ struct ModelUpdateCheckerTests {
         let checker = checker(store)
         let seen = Box<[DownloadedModelAction]>([])
         store.onDownloaded = { [checker] in
-            seen.value.append(DownloadedModelAction.after(update: checker.downloadCompleted(), inUse: false))
+            seen.value.append(checker.downloadCompleted())
         }
         await checker.checkNow()
         downloader.fail = true

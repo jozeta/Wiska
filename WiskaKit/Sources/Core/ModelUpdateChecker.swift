@@ -52,6 +52,10 @@ public final class ModelUpdateChecker {
     /// not a first install. It stays set until a download completes, also after the update failed or
     /// was cancelled: the update already removed the old model, so the card's "Try again" finishes it.
     public private(set) var isUpdating = false
+    /// Whether the model was in use when its update started: a failed download may have put the
+    /// user's choice back meanwhile (Gemma → Apple), and the finished update restores it.
+    @ObservationIgnored private var wasInUse = false
+    @ObservationIgnored private let inUse: @MainActor () -> Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
     @ObservationIgnored private let interval: @MainActor () -> Int
@@ -62,12 +66,14 @@ public final class ModelUpdateChecker {
 
     public init(store: any UpdatableModelStore, source: any ModelRevisionSource,
                 interval: @escaping @MainActor () -> Int, lastCheck: @escaping @MainActor () -> Date?,
-                setLastCheck: @escaping @MainActor (Date) -> Void) {
+                setLastCheck: @escaping @MainActor (Date) -> Void,
+                inUse: @escaping @MainActor () -> Bool = { true }) {
         self.store = store
         self.source = source
         self.interval = interval
         self.lastCheck = lastCheck
         self.setLastCheck = setLastCheck
+        self.inUse = inUse
     }
 
     /// A different fingerprint of the installed files is an update. Without one (an empty marker, or
@@ -126,17 +132,24 @@ public final class ModelUpdateChecker {
         return true
     }
 
-    /// For the store's download hook: whether this download replaced an installed model (an update,
-    /// not a first install). Ends the replacement, so a later download is a first install again.
-    public func downloadCompleted() -> Bool {
+    /// For the store's download hook: what to do with the model just downloaded. A first install is
+    /// selected; an update (also one finished through "Try again") is used again if it was in use
+    /// when the update started. Ends the replacement, so a later download is a first install again.
+    public func downloadCompleted() -> DownloadedModelAction {
         defer { isUpdating = false }
-        return isUpdating
+        return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && wasInUse)
+    }
+
+    /// The user removed the model: a later download is a first install.
+    public func modelRemoved() {
+        isUpdating = false
     }
 
     /// Replaces the installed model (Parakeet is unavailable meanwhile), then checks again: the
     /// download fetches whatever is current, and the check records exactly that.
     public func downloadUpdate() {
         guard case .updateAvailable = state else { return }
+        wasInUse = inUse()
         store.remove()
         isUpdating = true
         store.startDownload()

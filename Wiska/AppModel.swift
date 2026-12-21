@@ -76,6 +76,8 @@ final class AppModel {
     @ObservationIgnored private let parakeet: ParakeetTranscriber
     @ObservationIgnored private let rewriter: FoundationModelsRewriter
     @ObservationIgnored private var controller: DictationController!
+    /// Keeps a password field's refused text on the clipboard for a minute (and takes it off at quit).
+    @ObservationIgnored private let passwordFieldCopier = ClipboardCopier(concealed: true)
     @ObservationIgnored private var hotkeyTask: Task<Void, Never>?
     @ObservationIgnored private var appleSyncTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -131,7 +133,8 @@ final class AppModel {
         gemmaUpdates = ModelUpdateChecker(store: gemma, source: HuggingFaceRevisionSource(repo: GemmaModelStore.repo),
                                           interval: { settings.modelUpdateInterval },
                                           lastCheck: { settings.lastGemmaUpdateCheck },
-                                          setLastCheck: { settings.lastGemmaUpdateCheck = $0 })
+                                          setLastCheck: { settings.lastGemmaUpdateCheck = $0 },
+                                          inUse: { settings.languageModel == .gemma })
         let kbWhisperStore = KBWhisperModelStore()
         self.kbWhisperStore = kbWhisperStore
         let kbWhisper = KBWhisperRecognizer(store: kbWhisperStore)
@@ -140,7 +143,8 @@ final class AppModel {
                                               source: HuggingFaceRevisionSource(repo: KBWhisperModelStore.repo),
                                               interval: { settings.modelUpdateInterval },
                                               lastCheck: { settings.lastKBWhisperUpdateCheck },
-                                              setLastCheck: { settings.lastKBWhisperUpdateCheck = $0 })
+                                              setLastCheck: { settings.lastKBWhisperUpdateCheck = $0 },
+                                              inUse: { settings.useKBWhisper })
         let localRewriter = LocalRewriter(generator: gemma)
         let cleanupRewriter = SwitchingRewriter(choice: { settings.languageModel }, apple: rewriter, local: localRewriter)
         let appleEditor = FoundationModelsEditor()
@@ -175,7 +179,7 @@ final class AppModel {
             // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
             frontmostApp: { FrontApp.bundleID() },
             copier: ClipboardCopier(),
-            passwordFieldCopier: ClipboardCopier(concealed: true)
+            passwordFieldCopier: passwordFieldCopier
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -189,13 +193,12 @@ final class AppModel {
         self.localRewriter = localRewriter
         self.localEditor = localEditor
         // A first download is what the user asked for: use it, and load it now. An update keeps
-        // the user's choice and only reloads the model if it's in use, also when it finishes through
-        // "Try again" after the update failed.
+        // the user's choice from when it started, also when it finishes through "Try again" after
+        // the failure put the choice back: a model that was in use is used and loaded again.
         kbWhisperStore.onDownloaded = { [weak self] in
-            guard let self else { return }
-            let action = DownloadedModelAction.after(update: kbWhisperUpdates.downloadCompleted(), inUse: settings.useKBWhisper)
-            if action == .selectAndLoad { settings.useKBWhisper = true }
-            if action != .nothing { kbWhisper.prepare() }
+            guard let self, kbWhisperUpdates.downloadCompleted() != .nothing else { return }
+            settings.useKBWhisper = true
+            kbWhisper.prepare()
         }
         // A download that failed, was cancelled or had no room: Gemma isn't there, so back to Apple.
         gemmaStore.onDownloadEnded = { [weak self] in
@@ -203,11 +206,9 @@ final class AppModel {
             settings.languageModel = .apple
         }
         gemmaStore.onDownloaded = { [weak self] in
-            guard let self else { return }
-            let action = DownloadedModelAction.after(update: gemmaUpdates.downloadCompleted(),
-                                                     inUse: settings.languageModel == .gemma)
-            if action == .selectAndLoad { settings.languageModel = .gemma }
-            if action != .nothing { gemma.prepare() }
+            guard let self, gemmaUpdates.downloadCompleted() != .nothing else { return }
+            settings.languageModel = .gemma
+            gemma.prepare()
         }
         controller.onChange = { [weak self] state, audio in
             guard let self else { return }
@@ -546,6 +547,8 @@ final class AppModel {
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
+                // A password field's text on the clipboard mustn't outlive Wiska's timer that removes it.
+                self?.passwordFieldCopier.restoreNow()
                 MeetingFolders.sweep(removingOwner: getpid())
             }
         }
@@ -671,16 +674,19 @@ final class AppModel {
     /// Settings → Models → Remove: the model goes, and every choice of it goes back to Apple.
     func removeParakeet() {
         parakeetStore.remove()
+        modelUpdates.modelRemoved()
         settings.stopUsingParakeet()
     }
 
     func removeGemma() {
         gemma.remove()
+        gemmaUpdates.modelRemoved()
         if settings.languageModel == .gemma { settings.languageModel = .apple }
     }
 
     func removeKBWhisper() {
         kbWhisper.remove()
+        kbWhisperUpdates.modelRemoved()
         settings.useKBWhisper = false
     }
 
