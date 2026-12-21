@@ -134,7 +134,8 @@ final class AppModel {
                                           interval: { settings.modelUpdateInterval },
                                           lastCheck: { settings.lastGemmaUpdateCheck },
                                           setLastCheck: { settings.lastGemmaUpdateCheck = $0 },
-                                          inUse: { settings.languageModel == .gemma })
+                                          inUse: { settings.languageModel == .gemma },
+                                          failureResetsChoice: true)   // onDownloadEnded: back to Apple
         let kbWhisperStore = KBWhisperModelStore()
         self.kbWhisperStore = kbWhisperStore
         let kbWhisper = KBWhisperRecognizer(store: kbWhisperStore)

@@ -38,10 +38,12 @@ struct ModelUpdateCheckerTests {
         return ParakeetModelStore(directory: dir, downloader: FakeDownloader(installed: true))
     }
 
-    func checker(_ store: ParakeetModelStore, inUse: Box<Bool> = Box(false)) -> ModelUpdateChecker {
+    func checker(_ store: ParakeetModelStore, inUse: Box<Bool> = Box(false),
+                 failureResetsChoice: Bool = true) -> ModelUpdateChecker {
         ModelUpdateChecker(store: store, source: source, interval: { [interval] in interval.value },
                            lastCheck: { [lastCheck] in lastCheck.value },
-                           setLastCheck: { [lastCheck] in lastCheck.value = $0 }, inUse: { inUse.value })
+                           setLastCheck: { [lastCheck] in lastCheck.value = $0 }, inUse: { inUse.value },
+                           failureResetsChoice: failureResetsChoice)
     }
 
     @Test func fingerprintCoversOnlyTheInstalledFiles() {
@@ -312,6 +314,31 @@ struct ModelUpdateCheckerTests {
         store.download()                 // a plain Download later
         for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
         #expect(seen.value == [.selectAndLoad])
+    }
+
+    /// A model whose failed download doesn't touch the choice (KB-Whisper): a choice changed after
+    /// the failure is the user's, and Try again keeps it.
+    @Test func aChoiceChangedAfterAFailureIsKeptWhenTheFailureDoesntResetIt() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let inUse = Box(true)
+        let checker = checker(store, inUse: inUse, failureResetsChoice: false)
+        let seen = Box<[DownloadedModelAction]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.downloadCompleted()) }
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        inUse.value = false   // the user turned it off
+        downloader.fail = false
+        store.download()
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.nothing])
     }
 
     /// The user changed the choice while the update downloaded: the finished update keeps it.

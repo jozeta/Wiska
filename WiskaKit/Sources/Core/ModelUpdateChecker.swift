@@ -68,6 +68,9 @@ public final class ModelUpdateChecker {
     /// the update, and the card's plain "Download" is a first install.
     @ObservationIgnored private var cancelsBefore = 0
     @ObservationIgnored private let inUse: @MainActor () -> Bool
+    /// A failed download puts the choice back (Gemma → Apple): then the choice from when the
+    /// update started is the user's. Otherwise the choice now is (KB-Whisper is switched only by them).
+    @ObservationIgnored private let failureResetsChoice: Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
     @ObservationIgnored private let interval: @MainActor () -> Int
@@ -79,13 +82,14 @@ public final class ModelUpdateChecker {
     public init(store: any UpdatableModelStore, source: any ModelRevisionSource,
                 interval: @escaping @MainActor () -> Int, lastCheck: @escaping @MainActor () -> Date?,
                 setLastCheck: @escaping @MainActor (Date) -> Void,
-                inUse: @escaping @MainActor () -> Bool = { true }) {
+                inUse: @escaping @MainActor () -> Bool = { true }, failureResetsChoice: Bool = false) {
         self.store = store
         self.source = source
         self.interval = interval
         self.lastCheck = lastCheck
         self.setLastCheck = setLastCheck
         self.inUse = inUse
+        self.failureResetsChoice = failureResetsChoice
     }
 
     /// A different fingerprint of the installed files is an update. Without one (an empty marker, or
@@ -152,7 +156,7 @@ public final class ModelUpdateChecker {
         let isUpdating = isUpdating && store.cancelledDownloads == cancelsBefore
         // A failure may have put the choice back (Gemma → Apple): then the choice from the start
         // counts. Otherwise the choice now does: the user may have changed it during the download.
-        let inUse = store.failedDownloads > failuresBefore ? wasInUse : inUse()
+        let inUse = failureResetsChoice && store.failedDownloads > failuresBefore ? wasInUse : inUse()
         return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && inUse)
     }
 
