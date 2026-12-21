@@ -864,6 +864,21 @@ struct DictationControllerTests {
         #expect(controller.state == .failed(.secureInput(app: "Microsoft Edge", copied: true)))
     }
 
+    /// Started in a password field, same app ("Copy to clipboard only" never checks secure input
+    /// itself): the concealed copy, never the output injector or History.
+    @Test func startedInAPasswordFieldNeverReachesTheInjector() async {
+        let passwordCopier = FakeInjector()
+        let controller = makeController(passwordFieldCopier: passwordCopier,
+                                        secureInput: { SecureInputBlock(app: "Safari") })
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(injector.injected.isEmpty)
+        #expect(passwordCopier.injected == ["hello world"])
+        #expect(records.value.isEmpty)
+    }
+
     @Test func sameAppPastesAsUsual() async {
         let copier = FakeInjector()
         let controller = makeController(frontmostApp: { "com.apple.TextEdit" }, copier: copier)

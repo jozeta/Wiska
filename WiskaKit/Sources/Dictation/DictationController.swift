@@ -313,7 +313,7 @@ public final class DictationController {
             }
             guard !Task.isCancelled else { return }
             state = .injecting
-            try refuseIfAPasswordFieldWasLeft()
+            try refuseIfStartedInAPasswordField()
             if try await copyIfAppChanged(finalText) {
                 state = .idle
                 // Delivered, like "Copy to clipboard only": not a failed paste in History or the stats.
@@ -376,7 +376,7 @@ public final class DictationController {
                 output = try await editor.write(instruction: instruction, context: context, language: transcript.language)
             }
             state = .injecting
-            try refuseIfAPasswordFieldWasLeft()
+            try refuseIfStartedInAPasswordField()
             if try await copyIfAppChanged(output) {
                 state = .idle
                 return
@@ -402,10 +402,11 @@ public final class DictationController {
     /// Another app came to the front while the text was being prepared (a model download, a slow
     /// cleanup): pasting there would put the text somewhere the user didn't dictate into, so it goes
     /// to the clipboard instead. Returns whether it did.
-    /// Started in a password field and the app changed since: the copy that replaces the paste
-    /// must be the concealed one, not the plain one recorded in History.
-    private func refuseIfAPasswordFieldWasLeft() throws {
-        if copier != nil, let block = secureAtStart, block.certain, appChanged() {
+    /// Started in a password field: the concealed copy, never a plain one recorded in History,
+    /// whether the app changed since or the output mode is "Copy to clipboard only" (which, unlike
+    /// the paste, doesn't check secure input itself).
+    private func refuseIfStartedInAPasswordField() throws {
+        if let block = secureAtStart, block.certain {
             throw InjectionError.secureInputActive(app: block.app)
         }
     }
