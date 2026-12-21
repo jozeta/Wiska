@@ -157,6 +157,37 @@ struct SecureInputTests {
         #expect(!PasteboardSnapshot.capture(pasteboard).isConcealed)
     }
 
+    /// The user's earlier clipboard was itself concealed (a password manager's copy, which that
+    /// manager clears on its own timer): it isn't put back, the clipboard is emptied instead.
+    @MainActor @Test func anEarlierConcealedClipboardIsNotPutBack() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        let managers = NSPasteboardItem()
+        managers.setString("manager's password", forType: .string)
+        managers.setData(Data(), forType: PasteboardInjector.concealedType)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([managers])
+        let copier = ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .seconds(60))
+        try await copier.inject("secret")
+        copier.restoreNow()
+        #expect(pasteboard.string(forType: .string) == nil)
+    }
+
+    /// Wiska crashed within the minute: at the next launch its own leftover copy goes (and only it).
+    @MainActor @Test func aLeftoverCopyIsClearedAtLaunch() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        try await ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .seconds(60)).inject("secret")
+        ClipboardCopier.clearLeftover(in: pasteboard)
+        #expect(pasteboard.string(forType: .string) == nil)
+
+        let managers = NSPasteboardItem()
+        managers.setString("manager's password", forType: .string)
+        managers.setData(Data(), forType: PasteboardInjector.concealedType)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([managers])
+        ClipboardCopier.clearLeftover(in: pasteboard)
+        #expect(pasteboard.string(forType: .string) == "manager's password")
+    }
+
     private func waitFor(_ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await condition()), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }

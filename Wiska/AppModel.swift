@@ -543,6 +543,8 @@ final class AppModel {
     private func removeMeetingRecordingsAtQuit() {
         let swept = MeetingFolders.sweep()
         if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
+        // Likewise a password field's text Wiska copied, if it quit before taking it off the clipboard.
+        ClipboardCopier.clearLeftover()
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

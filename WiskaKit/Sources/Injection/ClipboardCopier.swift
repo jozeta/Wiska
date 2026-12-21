@@ -40,6 +40,7 @@ public final class ClipboardCopier: TextInjector {
         item.setString(text, forType: .string)
         item.setData(Data(), forType: PasteboardInjector.concealedType)
         item.setData(Data(), forType: PasteboardInjector.transientType)
+        item.setData(Data(), forType: Self.passwordFieldCopyType)
         pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.writeObjects([item])
         let task = Task { [weak self, pasteboard, clearAfter, pasteWait, text, earlier] in
@@ -68,7 +69,20 @@ public final class ClipboardCopier: TextInjector {
         // By content, not change count: a paste meanwhile puts our item back with a new count.
         guard holds(text, pasteboard) else { return }
         AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
-        earlier.restore(to: pasteboard)
+        // A concealed earlier clipboard (a password manager's copy) had its own timer, which our
+        // copy stopped: putting it back would leave it there for good. Empty the clipboard instead.
+        if earlier.isConcealed { pasteboard.clearContents() } else { earlier.restore(to: pasteboard) }
+    }
+
+    /// Marks Wiska's own copy of a password field's text, so a leftover one can be found.
+    static let passwordFieldCopyType = NSPasteboard.PasteboardType("app.wiska.password-field-copy")
+
+    /// At launch: Wiska quit without its timer running (a crash, a forced quit) while its copy of a
+    /// password field's text was on the clipboard. Removes that copy, and nothing else.
+    public static func clearLeftover(in pasteboard: NSPasteboard = .general) {
+        guard pasteboard.types?.contains(passwordFieldCopyType) == true else { return }
+        AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
+        pasteboard.clearContents()
     }
 
     /// The clipboard still holds our concealed copy of `text` (the user hasn't copied anything since).
