@@ -140,4 +140,32 @@ struct PasteboardInjectorTests {
         try await injector(sender).inject(text)
         #expect(sender.seenAtPaste == [text])
     }
+
+    /// A password manager's concealed item put back after a paste has a new change count, so the
+    /// manager's own timer skips it: Wiska removes it after a while instead.
+    @Test func aConcealedClipboardPutBackIsClearedLater() async throws {
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString("s3cret", forType: .string)
+        item.setData(Data(), forType: PasteboardInjector.concealedType)
+        pasteboard.writeObjects([item])
+        let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
+                                        restoreDelay: .milliseconds(20), concealedClearAfter: .milliseconds(100),
+                                        secureInput: { nil })
+        try await paster.inject("dictated text")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "s3cret" })
+        #expect(await waitUntil { pasteboard.string(forType: .string) == nil })
+    }
+
+    @Test func aPlainClipboardPutBackStays() async throws {
+        pasteboard.clearContents()
+        pasteboard.setString("plain", forType: .string)
+        let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
+                                        restoreDelay: .milliseconds(20), concealedClearAfter: .milliseconds(50),
+                                        secureInput: { nil })
+        try await paster.inject("dictated text")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "plain" })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pasteboard.string(forType: .string) == "plain")
+    }
 }
