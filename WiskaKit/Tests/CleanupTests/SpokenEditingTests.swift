@@ -141,6 +141,7 @@ struct SpokenEditingTests {
         (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
         // A chain of them can't be one decimal number: it's a list.
         (.german, "Punkte 1 Komma 2 Komma 3", "Punkte 1, 2, 3"),
+        (.german, "Punkte 1 Komma, 2 Komma, 3", "Punkte 1, 2, 3"),   // commas from the recogniser
         (.french, "les points 1 virgule 2 virgule 3", "les points 1, 2, 3"),
         (.swedish, "punkterna 4 kommatecken 5 kommatecken 6 och 7", "punkterna 4, 5, 6 och 7"),
         // Decided per number: a list elsewhere in the dictation leaves a price a decimal.

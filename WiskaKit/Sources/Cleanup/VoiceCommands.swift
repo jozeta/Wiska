@@ -145,7 +145,8 @@ public enum VoiceCommands {
     private static func numberChains(_ phrase: String, in text: String) -> [Range<Int>] {
         let joiner = phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
             .joined(separator: "\\s+")
-        let pattern = "(?i)(?<![\\w,.])\\d+(?:\\s+\(joiner)\\s+\\d+){2,}"
+        // The separators `commandMatches` takes around a phrase: the recogniser's own commas too.
+        let pattern = "(?i)(?<![\\w,.])\\d+(?:[\\s,]+\(joiner)[\\s,.;:!?]+\\d+){2,}"
         var chains: [Range<Int>] = []
         var searchStart = text.startIndex
         while let found = text.range(of: pattern, options: .regularExpression, range: searchStart..<text.endIndex) {
