@@ -7,6 +7,9 @@ public final class ClipboardCopier: TextInjector {
     private let pasteboard: NSPasteboard
     private let concealed: Bool
     private let clearAfter: Duration
+    /// The user's clipboard from before the first concealed copy, while its restore is pending:
+    /// a second copy within the wait keeps it, so the first secret is never what comes back.
+    private var pending: (earlier: PasteboardSnapshot, ours: Int, task: Task<Void, Never>)?
 
     /// `concealed`: text meant for a password field. It's marked so clipboard managers skip it,
     /// and after `clearAfter` the user's earlier clipboard comes back (unless they copied
@@ -24,7 +27,10 @@ public final class ClipboardCopier: TextInjector {
             pasteboard.setString(text, forType: .string)
             return
         }
-        let earlier = PasteboardSnapshot.capture(pasteboard)
+        // Still our secret on the clipboard: keep the user's earlier one; they copied since: theirs is newer.
+        let earlier = pending.flatMap { $0.ours == pasteboard.changeCount ? $0.earlier : nil }
+            ?? PasteboardSnapshot.capture(pasteboard)
+        pending?.task.cancel()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data(), forType: PasteboardInjector.concealedType)
@@ -32,12 +38,15 @@ public final class ClipboardCopier: TextInjector {
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
         let ours = pasteboard.changeCount
-        Task { [pasteboard, clearAfter] in
+        let task = Task { [weak self, pasteboard, clearAfter] in
             try? await Task.sleep(for: clearAfter)
+            guard !Task.isCancelled else { return }
+            self?.pending = nil
             guard pasteboard.changeCount == ours else { return }
             AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
             earlier.restore(to: pasteboard)
         }
+        pending = (earlier, ours, task)
     }
 }
 

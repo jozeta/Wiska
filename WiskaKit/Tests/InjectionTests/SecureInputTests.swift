@@ -62,6 +62,33 @@ struct SecureInputTests {
         #expect(pasteboard.string(forType: .string) == "the user's")
     }
 
+    /// Two refusals in a row: the user's own clipboard comes back, never the first secret.
+    @MainActor @Test func twoConcealedCopiesRestoreTheUsersClipboard() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("the user's", forType: .string)
+        let copier = ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(100))
+        try await copier.inject("first secret")
+        try await copier.inject("second secret")
+        try await waitFor { pasteboard.string(forType: .string) != "second secret" }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pasteboard.string(forType: .string) == "the user's")
+    }
+
+    /// The user copied something between two refusals: that newer copy is what comes back.
+    @MainActor @Test func aCopyBetweenRefusalsIsWhatComesBack() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("old", forType: .string)
+        let copier = ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(100))
+        try await copier.inject("first secret")
+        pasteboard.clearContents()
+        pasteboard.setString("newer", forType: .string)
+        try await copier.inject("second secret")
+        try await waitFor { pasteboard.string(forType: .string) != "second secret" }
+        #expect(pasteboard.string(forType: .string) == "newer")
+    }
+
     private func waitFor(_ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await condition()), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
