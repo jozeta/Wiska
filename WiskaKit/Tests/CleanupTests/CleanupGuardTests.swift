@@ -687,4 +687,44 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: "don't you have the keys", cleaned: "You don't have the keys.",
                                    level: .polished) != .accept)
     }
+
+    // MARK: Code review of bug check 2, round 4
+
+    /// A statement that starts with a contraction ("Doesn't matter", "Don't forget") isn't a
+    /// question: only one followed by a subject ("isn't it", "don't you") asks.
+    @Test(arguments: [
+        ("doesn't matter, um, I'll go anyway", "It doesn't matter; I'll go anyway."),
+        ("don't forget to call mom tonight", "Don't forget to call Mom tonight."),
+        ("can't find my keys anywhere", "I can't find my keys anywhere."),
+        ("couldn't open the file", "I couldn't open the file."),
+    ])
+    func acceptsAStatementStartingWithAContraction(original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished) == .accept)
+    }
+
+    /// A contracted opener followed by a subject is still a question.
+    @Test(arguments: [
+        ("can't we leave now", "We can't leave now."),
+        ("couldn't they come tomorrow", "They couldn't come tomorrow."),
+        ("doesn't it work", "It doesn't work."),
+    ])
+    func rejectsAContractedQuestionWithASubjectTurnedIntoAStatement(original: String, statement: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: statement, level: .polished) != .accept)
+    }
+
+    /// A negated false start said again after more words ("I don't, I really don't know") is
+    /// abandoned: the restart keeps its negation.
+    @Test(arguments: [
+        ("I don't, I really don't know", "I don't know."),
+        ("I don't, like, I don't know", "I don't know."),
+    ])
+    func acceptsANegatedFalseStartRepeatedLater(original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished) == .accept)
+    }
+
+    /// The restart's own negation still may not go.
+    @Test func stillRejectsARepeatedNegationDroppedEntirely() {
+        #expect(CleanupGuard.check(original: "I don't, I really don't know", cleaned: "I really know.",
+                                   level: .polished) != .accept)
+    }
 }

@@ -97,7 +97,7 @@ public enum CleanupGuard {
         if let first = sentences(original, rules: rules).first?.first, rules.questionWords.contains(first) {
             return .clear
         }
-        if !openers(original, rules: rules).isEmpty { return .ambiguous }
+        if !openers(original, rules: rules, contractionNeedsSubject: true).isEmpty { return .ambiguous }
         return indirectQuestion(original, rules: rules).isEmpty ? .none : .indirect
     }
 
@@ -107,13 +107,16 @@ public enum CleanupGuard {
     /// order without "?" ("So is it open.") is a punctuation miss, not an answer, and so is a
     /// sentence joined on with a comma ("Thanks, do you need anything?"). A question word like
     /// "when" may move ("When you arrive, call me." → "Call me when you arrive."): answering such
-    /// a question takes new words, which an ambiguous question doesn't get.
+    /// a question takes new words, which an ambiguous question doesn't get. A contracted opener
+    /// asks only before a subject ("isn't it…", not "doesn't matter"), but a kept one keeps any
+    /// opener ("do not forget" → "Don't forget").
     static func turnedIntoStatement(_ original: String, cleaned: String, rules: LanguageRules) -> Bool {
-        let yesNo = { (text: String, clauses: Bool) in
-            openers(text, rules: rules, clauses: clauses).filter { !rules.indirectQuestionWords.contains($0) }
+        let yesNo = { (text: String, clauses: Bool, needsSubject: Bool) in
+            openers(text, rules: rules, clauses: clauses, contractionNeedsSubject: needsSubject)
+                .filter { !rules.indirectQuestionWords.contains($0) }
         }
-        var kept = yesNo(cleaned, true)
-        for opener in yesNo(original, false) {
+        var kept = yesNo(cleaned, true, false)
+        for opener in yesNo(original, false, true) {
             guard let index = kept.firstIndex(of: opener) else { return true }
             kept.remove(at: index)
         }
@@ -206,13 +209,24 @@ public enum CleanupGuard {
 
     /// Each sentence's question word, if it starts one after fillers and lead-ins ("so is…"),
     /// contracted or not ("don't" is "do", "isn't" is "is"); with `clauses`, each clause's too,
-    /// after a comma or a dash.
-    static func openers(_ text: String, rules: LanguageRules, clauses: Bool = false) -> [String] {
+    /// after a comma or a dash. With `contractionNeedsSubject`, a contracted one counts only
+    /// before a subject pronoun ("isn't it…", "don't you…"), not in a statement ("doesn't matter").
+    static func openers(_ text: String, rules: LanguageRules, clauses: Bool = false,
+                        contractionNeedsSubject: Bool = false) -> [String] {
         let questionWords = rules.questionWords.union(rules.ambiguousQuestionWords)
         return sentences(text, rules: rules, separators: clauses ? ".!?;:\n,—–" : ".!?;:\n").compactMap { sentence in
-            sentence.first { !rules.softFillers.contains($0) && !rules.leadIns.contains($0) }
-                .map { contractedOpeners[$0] ?? $0 }
-                .flatMap { questionWords.contains($0) ? $0 : nil }
+            guard let index = sentence.firstIndex(where: { !rules.softFillers.contains($0) && !rules.leadIns.contains($0) })
+            else { return nil }
+            let first = sentence[index]
+            // "don't" and "can't" split into a stem and "t"; "dont" and "cannot" are one word.
+            let split = sentence.indices.contains(index + 1) && sentence[index + 1] == "t"
+            if let contracted = contractedOpeners[first] ?? (split ? first : nil) {
+                let next = split ? index + 2 : index + 1
+                let asks = sentence.indices.contains(next) && rules.subjectPronouns.contains(sentence[next])
+                guard asks || !contractionNeedsSubject else { return nil }
+                return questionWords.contains(contracted) ? contracted : nil
+            }
+            return questionWords.contains(first) ? first : nil
         }
     }
 
@@ -313,7 +327,9 @@ public enum CleanupGuard {
     /// ("That is not true, I promise" keeps "is"). The new clause starts with a subject, or in a
     /// language that leaves the subject out, after the negated verb ("no quiero, creo…"); one
     /// that is only a short aside ("I do not, honestly, want to go", "I don't, I think, want…")
-    /// goes on with the negated clause. Counted by negation and negated word.
+    /// goes on with the negated clause. Soft fillers after the break are skipped ("I don't, like,
+    /// I…"). The negated word may stay when the new clause says the same negation of it again
+    /// ("I don't, I really don't know"). Counted by negation and negated word.
     static func abandonedNegations(_ tokens: [Token], output: Set<String>, rules: LanguageRules) -> [String: Int] {
         let words = tokens.map(\.word)
         var abandoned: [String: Int] = [:]
@@ -322,10 +338,15 @@ public enum CleanupGuard {
             guard let end = reach.first(where: { tokens[$0].breakAfter }), end + 1 < tokens.count else { continue }
             let attachedIndex = attachedIndex(words, at: index, rules: rules)
             let attached = words.indices.contains(attachedIndex) ? words[attachedIndex] : ""
-            guard ([attached] + words[(index + 1)..<(end + 1)]).allSatisfy({ !output.contains($0) }) else { continue }
+            let next = words[(end + 1)...].firstIndex { !rules.softFillers.contains($0) } ?? end + 1
+            let restated = negationIndices(words, rules: rules).contains { later in
+                later > next && words[later] == words[index] && attachedWord(words, at: later, rules: rules) == attached
+            }
+            let gone = (restated ? [] : [attached]) + words[(index + 1)..<(end + 1)]
+            guard gone.allSatisfy({ !output.contains($0) }) else { continue }
             let verbSaid = attachedIndex > index && attachedIndex <= end
-            guard rules.subjectPronouns.contains(words[end + 1]) || verbSaid else { continue }
-            let aside = (end + 1)..<min(end + 1 + asideLength, tokens.count - 1)
+            guard rules.subjectPronouns.contains(words[next]) || verbSaid else { continue }
+            let aside = next..<min(next + asideLength, tokens.count - 1)
             guard !aside.contains(where: { tokens[$0].breakAfter }) else { continue }
             abandoned[words[index] + " " + attached, default: 0] += 1
         }
