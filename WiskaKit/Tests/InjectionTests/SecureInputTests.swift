@@ -23,15 +23,18 @@ struct SecureInputTests {
         #expect(decide(focusedIsSecure: nil, front: 20, holder: 10) == nil)
     }
 
-    /// The focused field is the precise answer: the address bar of the app holding secure input is fine.
-    @Test func aNormalFieldInTheHoldingAppDoesNotBlock() {
-        #expect(decide(focusedIsSecure: false, front: 10, holder: 10) == nil)
+    /// The app holding secure input is in front: refuse, whatever field Accessibility reports.
+    /// A `sudo` prompt in Terminal is a plain text area to Accessibility, but it is a password.
+    @Test func theHoldingAppInFrontBlocksWhateverTheFieldSays() {
+        #expect(decide(focusedIsSecure: false, front: 10, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
+        #expect(decide(focusedIsSecure: nil, front: 10, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
     }
 
-    /// Accessibility couldn't answer: fall back to the holder, and refuse when nothing is known.
-    @Test func withoutAccessibilityTheHolderDecides() {
-        #expect(decide(focusedIsSecure: nil, front: 10, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
+    /// Nothing known about who holds it: stay safe and refuse.
+    @Test func anUnknownHolderBlocks() {
         #expect(decide(focusedIsSecure: nil, front: 20, holder: nil) == SecureInputBlock(app: nil))
+        #expect(decide(focusedIsSecure: false, front: 20, holder: nil) == SecureInputBlock(app: nil))
+        #expect(decide(focusedIsSecure: nil, front: nil, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
         #expect(decide(enabled: false, focusedIsSecure: nil, front: 20, holder: nil) == nil)
     }
 
@@ -87,6 +90,21 @@ struct SecureInputTests {
         try await copier.inject("second secret")
         try await waitFor { pasteboard.string(forType: .string) != "second secret" }
         #expect(pasteboard.string(forType: .string) == "newer")
+    }
+
+    /// A normal dictation pasted meanwhile puts our secret back after its own paste (a new change
+    /// count): the secret still goes, and the user's clipboard still comes back.
+    @MainActor @Test func aPasteInBetweenDoesNotKeepTheSecret() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("the user's", forType: .string)
+        try await ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(150)).inject("secret")
+        let snapshot = PasteboardSnapshot.capture(pasteboard)   // what PasteboardInjector does around a paste
+        pasteboard.clearContents()
+        pasteboard.setString("dictated into Slack", forType: .string)
+        snapshot.restore(to: pasteboard)
+        try await waitFor { pasteboard.string(forType: .string) != "secret" }
+        #expect(pasteboard.string(forType: .string) == "the user's")
     }
 
     private func waitFor(_ condition: @MainActor () -> Bool) async throws {

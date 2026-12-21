@@ -5,8 +5,8 @@ import Core
 
 /// Whether the text would go into a password field. Secure input (macOS's guard against key
 /// loggers) is system-wide: a password field left focused in one app turns it on for every app,
-/// so it alone can't decide. The field being typed into does; the app holding secure input only
-/// when Accessibility can't tell.
+/// so it alone can't decide. It blocks only when the app in front is the one holding it, or when
+/// the focused field itself is a password field.
 @MainActor
 public enum SecureInput {
     /// Blocked, and by which app, right now.
@@ -18,18 +18,16 @@ public enum SecureInput {
                       appName: { NSRunningApplication(processIdentifier: $0)?.localizedName })
     }
 
-    /// `focusedIsSecure`: whether the focused field is a password field (nil: Accessibility
-    /// couldn't say). `holderPID`: the process macOS lists as holding secure input (nil: none listed).
+    /// `focusedIsSecure`: whether the focused field reports itself as a password field (nil:
+    /// Accessibility couldn't say). `holderPID`: the process macOS lists as holding secure input (nil: none listed).
     nonisolated static func decide(enabled: Bool, focusedIsSecure: Bool?, frontPID: pid_t?, holderPID: pid_t?,
                                    appName: (pid_t) -> String?) -> SecureInputBlock? {
-        if let focusedIsSecure {
-            return focusedIsSecure ? SecureInputBlock(app: frontPID.flatMap(appName)) : nil
-        }
+        if focusedIsSecure == true { return SecureInputBlock(app: frontPID.flatMap(appName)) }
         guard enabled else { return nil }
-        if let holderPID, let frontPID {
-            return holderPID == frontPID ? SecureInputBlock(app: appName(frontPID)) : nil
-        }
-        return SecureInputBlock(app: holderPID.flatMap(appName))   // nothing known: stay safe
+        // The holder in front blocks whatever the field reports: a `sudo` prompt in a terminal is a
+        // plain text area to Accessibility. Another app's password field doesn't block this one.
+        if let holderPID, let frontPID, holderPID != frontPID { return nil }
+        return SecureInputBlock(app: holderPID.flatMap(appName))   // the holder in front, or nothing known
     }
 
     /// The focused element's app and whether it's a password field (AppKit, and browsers' password
