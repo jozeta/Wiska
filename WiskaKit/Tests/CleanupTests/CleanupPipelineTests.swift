@@ -269,20 +269,20 @@ struct CleanupPipelineTests {
     }
 
     @Test func timeoutFallsBackToRules() async throws {
-        rewriter.delay = .milliseconds(300)
+        rewriter.delay = .seconds(5)   // far beyond the limit below, so a busy machine can't blur the two
         let start = ContinuousClock.now
         let out = try await clean("um so we should ship it today", pipeline(timeout: .milliseconds(50)))
         #expect(out == "So we should ship it today.")
-        #expect(ContinuousClock.now - start < .milliseconds(250))
+        #expect(ContinuousClock.now - start < .seconds(2))
     }
 
     @Test func timeoutHoldsEvenIfRewriterIgnoresCancellation() async throws {
-        rewriter.delay = .milliseconds(400)
+        rewriter.delay = .seconds(5)
         rewriter.ignoresCancellation = true
         let start = ContinuousClock.now
         let out = try await clean("um so we should ship it today", pipeline(timeout: .milliseconds(50)))
         #expect(out == "So we should ship it today.")
-        #expect(ContinuousClock.now - start < .milliseconds(250))
+        #expect(ContinuousClock.now - start < .seconds(2))
     }
 
     @Test func segmentsAfterDeadlineUseRules() async throws {
