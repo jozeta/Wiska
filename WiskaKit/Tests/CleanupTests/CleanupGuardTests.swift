@@ -836,4 +836,28 @@ struct CleanupGuardTests {
                                    cleaned: "Please let me know if it works for you tomorrow.",
                                    level: .polished, rules: Language.english.rules) == .accept)
     }
+
+    // MARK: Review of bug check 2, round 13
+
+    /// A self-correction cleaned away is no dropped negation, though its words come up elsewhere.
+    @Test func aSelfCorrectionWhoseWordsComeUpElsewhereIsNoNegation() {
+        #expect(CleanupGuard.check(original: "I'll call you Tuesday no I mean Wednesday", cleaned: "I'll call you Wednesday.",
+                                   level: .polished, rules: Language.english.rules) == .accept)
+    }
+
+    /// A grammar fix of a clause's first word next to an indirect question is no answer.
+    @Test func aGrammarFixAtAClauseStartIsNoAnswer() {
+        #expect(CleanupGuard.check(original: "me and her are coming. tell me what time works for you",
+                                   cleaned: "She and I are coming. Tell me what time works for you.",
+                                   level: .polished, rules: Language.english.rules, grammar: true) == .accept)
+    }
+
+    @Test(arguments: [
+        ("tell me if the shop is open today", "Yes. Tell me if the shop is open today."),
+        ("tell me what the capital of france is", "Paris is. Tell me what the capital of France is."),
+    ])
+    func anAnswerAtAClauseStartIsStillCaughtWithGrammar(original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: Language.english.rules, grammar: true) != .accept)
+    }
 }

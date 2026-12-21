@@ -46,9 +46,8 @@ public enum CleanupGuard {
         // know, I really don't know") may lose its repeat, and one taken back ("I can't, I mean
         // I can come") may go.
         // Both sides counted alike: a kept "no wait" ("no wait time") is a negation in each.
-        let outputWords = Set(output)
-        let outputNegations = negationIndices(output, rules: rules, kept: outputWords).count
-        if outputNegations > negationIndices(input, rules: rules, kept: outputWords).count {
+        let outputNegations = negationIndices(output, rules: rules, kept: output).count
+        if outputNegations > negationIndices(input, rules: rules, kept: output).count {
             return .reject("negation added")
         }
         let inputTokens = clauseTokens(original).filter { !rules.fillerSounds.contains($0.word) }
@@ -168,6 +167,7 @@ public enum CleanupGuard {
                 runs.append(index...index)
             }
         }
+        let spoken = clauseTokens(original)
         // In the asking clause, before its phrase ("Please let me know if…"): politeness, not an answer.
         let words = tokens.map(\.word)
         let polite: [Range<Int>] = rules.indirectQuestions.flatMap(\.leadIns).flatMap { phrase in
@@ -178,7 +178,18 @@ public enum CleanupGuard {
         return runs.contains { run in
             if polite.contains(where: { $0.contains(run.lowerBound) && $0.contains(run.upperBound) }) { return false }
             let before = run.lowerBound - 1, after = run.upperBound + 1
-            guard before >= 0, !tokens[before].breakAfter, !new.contains(before) else { return true }
+            if before < 0 || tokens[before].breakAfter {
+                // At a clause's start: a fix of its first words ("She and I" for "me and her") is
+                // followed by a word said a word or two into a clause; an answer isn't.
+                guard after < tokens.count, !new.contains(after), !run.contains(where: { tokens[$0].breakAfter }),
+                      grammar else { return true }
+                let right = tokens[after].word
+                return !spoken.indices.contains { index in
+                    let start = (spoken[..<index].lastIndex(where: \.breakAfter) ?? -1) + 1
+                    return spoken[index].word == right && (1...run.count + 1).contains(index - start)
+                }
+            }
+            guard !new.contains(before) else { return true }
             // The nearest word to the left that was said ("want" in "want to" for "wanna" isn't).
             var said = before
             while said > 0, !input.contains(tokens[said].word), !tokens[said - 1].breakAfter, !new.contains(said - 1) {
@@ -281,12 +292,17 @@ public enum CleanupGuard {
     }
 
     /// `kept`: the rewrite's words. A self-correction ("no wait") is cleaned away whole; when its
-    /// other words stay ("there's no wait time" → "…a wait time"), its "no" was a negation.
-    static func negationIndices(_ words: [String], rules: LanguageRules, kept: Set<String>? = nil) -> [Int] {
+    /// last word stays next to the word said after it ("there's no wait time" → "…a wait time"),
+    /// its "no" was a negation.
+    static func negationIndices(_ words: [String], rules: LanguageRules, kept: [String]? = nil) -> [Int] {
         var skipped = Set<Int>()
         for phrase in rules.selfCorrections where phrase.count <= words.count {
             for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
-                if let kept, phrase.dropFirst().contains(where: kept.contains) { continue }
+                let next = start + phrase.count
+                if let kept, let last = phrase.last, next < words.count,
+                   zip(kept, kept.dropFirst()).contains(where: { $0 == last && $1 == words[next] }) {
+                    continue
+                }
                 skipped.insert(start)
             }
         }
@@ -317,7 +333,7 @@ public enum CleanupGuard {
         let corrections = correctionMarkerStarts(words, rules: rules)
         var abandoned = abandoned
         var negated: [[String]: (times: Int, word: String)] = [:]
-        for index in negationIndices(words, rules: rules, kept: Set(output)) where !isBareCorrection(tokens, at: index) {
+        for index in negationIndices(words, rules: rules, kept: output) where !isBareCorrection(tokens, at: index) {
             let word = words[index]
             let attached = attachedWord(words, at: index, rules: rules)
             if let left = abandoned[word + " " + attached], left > 0 {
