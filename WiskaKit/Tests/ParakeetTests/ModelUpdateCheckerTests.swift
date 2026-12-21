@@ -235,6 +235,41 @@ struct ModelUpdateCheckerTests {
         #expect(seen.value == [false])
     }
 
+    /// The update removed the installed model and then failed: the card offers "Try again", which is a
+    /// plain download. Finishing it is still the update, so it must not switch the user's choice.
+    @Test func aRetryAfterAFailedUpdateIsStillAnUpdate() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let checker = checker(store)
+        let seen = Box<[DownloadedModelAction]>([])
+        store.onDownloaded = { [checker] in
+            seen.value.append(DownloadedModelAction.after(update: checker.downloadCompleted(), inUse: false))
+        }
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))   // the update's watcher sees the download stop
+        #expect(!store.isInstalled)
+        #expect(checker.isUpdating)
+
+        downloader.fail = false
+        store.download()
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.nothing])
+        #expect(!checker.isUpdating)
+
+        // A later first install (after the user removed it) is a first install again.
+        store.remove()
+        store.download()
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.nothing, .selectAndLoad])
+    }
+
     @Test func afterDownloadOnlyAFirstInstallSwitchesTheSetting() {
         #expect(DownloadedModelAction.after(update: false, inUse: false) == .selectAndLoad)
         #expect(DownloadedModelAction.after(update: false, inUse: true) == .selectAndLoad)

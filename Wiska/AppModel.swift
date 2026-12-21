@@ -187,10 +187,11 @@ final class AppModel {
         self.localRewriter = localRewriter
         self.localEditor = localEditor
         // A first download is what the user asked for: use it, and load it now. An update keeps
-        // the user's choice and only reloads the model if it's in use.
+        // the user's choice and only reloads the model if it's in use, also when it finishes through
+        // "Try again" after the update failed.
         kbWhisperStore.onDownloaded = { [weak self] in
             guard let self else { return }
-            let action = DownloadedModelAction.after(update: kbWhisperUpdates.isUpdating, inUse: settings.useKBWhisper)
+            let action = DownloadedModelAction.after(update: kbWhisperUpdates.downloadCompleted(), inUse: settings.useKBWhisper)
             if action == .selectAndLoad { settings.useKBWhisper = true }
             if action != .nothing { kbWhisper.prepare() }
         }
@@ -201,7 +202,7 @@ final class AppModel {
         }
         gemmaStore.onDownloaded = { [weak self] in
             guard let self else { return }
-            let action = DownloadedModelAction.after(update: gemmaUpdates.isUpdating,
+            let action = DownloadedModelAction.after(update: gemmaUpdates.downloadCompleted(),
                                                      inUse: settings.languageModel == .gemma)
             if action == .selectAndLoad { settings.languageModel = .gemma }
             if action != .nothing { gemma.prepare() }
@@ -250,7 +251,11 @@ final class AppModel {
             lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
-        parakeetStore.onDownloaded = { [weak self] in self?.parakeetModelBecameReady() }
+        parakeetStore.onDownloaded = { [weak self] in
+            guard let self else { return }
+            _ = modelUpdates.downloadCompleted()   // an update (also a retried one) is done
+            parakeetModelBecameReady()
+        }
         hud.savedOrigin = { [weak settings] theme in
             switch theme {
             case .orb: settings?.orbOrigin
