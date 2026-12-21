@@ -302,6 +302,13 @@ final class SettingsStoreTests {
         #expect(PasteRawShortcut.controlOptionCommandR.displayName == "⌃⌥⌘R")
     }
 
+    @Test func lowerVolumeWhileDictatingDefaultsOffAndPersists() {
+        let store = SettingsStore(defaults: defaults)
+        #expect(!store.lowerVolumeWhileDictating)
+        store.lowerVolumeWhileDictating = true
+        #expect(SettingsStore(defaults: defaults).lowerVolumeWhileDictating)
+    }
+
     @Test func learnFromCorrectionsDefaultsOnAndPersists() {
         let store = SettingsStore(defaults: defaults)
         #expect(store.learnFromCorrections)

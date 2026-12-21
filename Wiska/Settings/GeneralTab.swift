@@ -58,6 +58,9 @@ struct GeneralTab: View {
                 }
                 Text("Right after a dictation, swaps the cleaned-up text for your words as you said them — voice commands, punctuation words and snippets still apply. If the text was changed since, what you said is copied instead.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Lower other sound while dictating", isOn: $settings.lowerVolumeWhileDictating)
+                Text("Turns the Mac's volume down to 30% while Wiska listens, and back up when you finish. If you change the volume meanwhile, yours is kept.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show live preview (Notch Dropdown and Clippy)", isOn: $settings.livePreview)
                 Text("The words appear under the waveform as you speak (Apple engine only).")
                     .font(.caption).foregroundStyle(.secondary)

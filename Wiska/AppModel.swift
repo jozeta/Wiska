@@ -93,6 +93,8 @@ final class AppModel {
     @ObservationIgnored private var lastDictationText: String?
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
     @ObservationIgnored private let lastPaster = PasteboardInjector()
+    /// Settings → General → "Lower other sound while dictating".
+    @ObservationIgnored private let volumeDucker = VolumeDucker(output: SystemOutputVolume())
     /// The last dictation pasted into a field whose cleaned text differs from what was said, for
     /// "Replace with what I said". Spent once used; any new dictation replaces it.
     private(set) var lastPaste: LastPaste?
@@ -221,7 +223,12 @@ final class AppModel {
             let finishedCopy = state == .idle && dictationState == .injecting
                 && (settings.outputMode == .clipboard || controller.copiedInsteadOfPasting)
             // A new dictation: the last one's correction watch ends now.
-            if state == .listening && dictationState != .listening { correctionWatcher.finish() }
+            if state == .listening && dictationState != .listening {
+                correctionWatcher.finish()
+                if settings.lowerVolumeWhileDictating { volumeDucker.duck() }
+            }
+            // Listening is over, however it ended: the sound comes back.
+            if state != .listening { volumeDucker.restore() }
             if dictationState != state { dictationState = state }
             // A hands-free dictation that ended any way but fn/Esc must not leave fn locked.
             if handsFreeLatch.update(listening: state == .listening, handsFree: controller.isHandsFree) {
@@ -608,6 +615,7 @@ final class AppModel {
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
+                self?.volumeDucker.restore()
                 // A password field's text on the clipboard mustn't outlive Wiska's timer that removes it.
                 self?.passwordFieldCopier.restoreNow()
                 MeetingFolders.sweep(removingOwner: getpid())

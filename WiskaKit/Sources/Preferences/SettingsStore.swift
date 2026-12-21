@@ -26,6 +26,7 @@ public final class SettingsStore {
         static let outputMode = "outputMode"
         static let pasteLastShortcut = "pasteLastShortcut"
         static let pasteRawShortcut = "pasteRawShortcut"
+        static let lowerVolumeWhileDictating = "lowerVolumeWhileDictating"
         static let languageModel = "languageModel"
         static let fixGrammar = "fixGrammar"
         static let useKBWhisper = "useKBWhisper"
@@ -214,6 +215,10 @@ public final class SettingsStore {
     public var pasteLastShortcut: PasteLastShortcut {
         didSet { defaults.set(pasteLastShortcut.rawValue, forKey: Key.pasteLastShortcut) }
     }
+    /// Turns the Mac's sound down while listening, and back up after.
+    public var lowerVolumeWhileDictating: Bool {
+        didSet { defaults.set(lowerVolumeWhileDictating, forKey: Key.lowerVolumeWhileDictating) }
+    }
     /// Swaps the last pasted dictation for the words as spoken, in any app.
     public var pasteRawShortcut: PasteRawShortcut {
         didSet { defaults.set(pasteRawShortcut.rawValue, forKey: Key.pasteRawShortcut) }
@@ -331,6 +336,7 @@ public final class SettingsStore {
         outputMode = Self.read(defaults, Key.outputMode, OutputMode.insert)
         pasteLastShortcut = Self.read(defaults, Key.pasteLastShortcut, PasteLastShortcut.controlOptionV)
         pasteRawShortcut = Self.read(defaults, Key.pasteRawShortcut, PasteRawShortcut.controlOptionR)
+        lowerVolumeWhileDictating = defaults.bool(forKey: Key.lowerVolumeWhileDictating)
         languageModel = Self.read(defaults, Key.languageModel, LanguageModelChoice.apple)
         fixGrammar = defaults.object(forKey: Key.fixGrammar) as? Bool ?? true
         useKBWhisper = defaults.object(forKey: Key.useKBWhisper) as? Bool ?? false
