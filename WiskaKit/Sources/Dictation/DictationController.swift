@@ -462,7 +462,8 @@ public final class DictationController {
             engine: transcript.engine ?? activeTranscriber?.engine ?? .apple, rawText: transcript.text,
             finalText: finalText, pasted: pasted,
             duration: Double(capturedSamples) / AudioChunk.sampleRate,
-            latency: latency.seconds, transcriptionTime: transcriptionTime.seconds, cleanupTime: cleanupTime.seconds))
+            latency: latency.seconds, transcriptionTime: transcriptionTime.seconds, cleanupTime: cleanupTime.seconds,
+            plainText: pasted ? cleaner.plain(transcript.text, context: context) : nil))
     }
 
     private func cancelListening(endState: State = .idle) {

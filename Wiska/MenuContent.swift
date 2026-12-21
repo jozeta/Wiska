@@ -81,6 +81,14 @@ struct MenuContent: View {
                   systemImage: "doc.on.clipboard")
         }
         .disabled(model.lastDictation == nil)
+        Button {
+            model.pasteWhatISaid(after: .milliseconds(250))
+        } label: {
+            Label(model.settings.pasteRawShortcut == .off
+                  ? "Replace With What I Said" : "Replace With What I Said (\(model.settings.pasteRawShortcut.displayName))",
+                  systemImage: "arrow.uturn.backward")
+        }
+        .disabled(model.lastPaste == nil)
         Button { HistoryWindow.open(openWindow) } label: {
             Label("History…", systemImage: "clock.arrow.circlepath")
         }

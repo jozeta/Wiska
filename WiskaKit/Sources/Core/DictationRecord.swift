@@ -48,10 +48,15 @@ public struct DictationRecord: Sendable, Equatable {
     public var transcriptionTime: TimeInterval
     /// Seconds spent cleaning up the words (0: not measured).
     public var cleanupTime: TimeInterval
+    /// What was said, at cleanup level Off ("Replace with what I said"); only for a pasted
+    /// dictation, and never kept in History.
+    public var plainText: String?
 
     public init(date: Date, appBundleID: String?, language: Language?, engine: SpeechEngine,
                 rawText: String, finalText: String, pasted: Bool, duration: TimeInterval = 0,
-                latency: TimeInterval = 0, transcriptionTime: TimeInterval = 0, cleanupTime: TimeInterval = 0) {
+                latency: TimeInterval = 0, transcriptionTime: TimeInterval = 0, cleanupTime: TimeInterval = 0,
+                plainText: String? = nil) {
+        self.plainText = plainText
         self.date = date
         self.appBundleID = appBundleID
         self.language = language

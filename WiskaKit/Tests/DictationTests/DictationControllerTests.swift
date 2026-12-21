@@ -405,6 +405,26 @@ struct DictationControllerTests {
         #expect(record.engine == .apple)
     }
 
+    /// "Replace with what I said" needs the dictation as spoken (cleanup Off) next to the cleaned text.
+    @Test func pastedDictationCarriesWhatWasSaid() async {
+        let controller = makeController()
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(records.value.first?.plainText == "plain: hello world")
+    }
+
+    @Test func failedPasteHasNoPlainText() async {
+        injector.error = .eventCreationFailed
+        let controller = makeController()
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(records.value.first?.plainText == nil)
+    }
+
     @Test func failedPasteIsRecordedForRescue() async {
         injector.error = .eventCreationFailed
         let controller = makeController()

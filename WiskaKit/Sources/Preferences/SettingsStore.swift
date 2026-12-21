@@ -25,6 +25,7 @@ public final class SettingsStore {
         static let learnFromCorrections = "learnFromCorrections"
         static let outputMode = "outputMode"
         static let pasteLastShortcut = "pasteLastShortcut"
+        static let pasteRawShortcut = "pasteRawShortcut"
         static let languageModel = "languageModel"
         static let fixGrammar = "fixGrammar"
         static let useKBWhisper = "useKBWhisper"
@@ -213,6 +214,10 @@ public final class SettingsStore {
     public var pasteLastShortcut: PasteLastShortcut {
         didSet { defaults.set(pasteLastShortcut.rawValue, forKey: Key.pasteLastShortcut) }
     }
+    /// Swaps the last pasted dictation for the words as spoken, in any app.
+    public var pasteRawShortcut: PasteRawShortcut {
+        didSet { defaults.set(pasteRawShortcut.rawValue, forKey: Key.pasteRawShortcut) }
+    }
 
     public var languageModel: LanguageModelChoice {
         didSet { defaults.set(languageModel.rawValue, forKey: Key.languageModel) }
@@ -325,6 +330,7 @@ public final class SettingsStore {
         learnFromCorrections = defaults.object(forKey: Key.learnFromCorrections) as? Bool ?? true
         outputMode = Self.read(defaults, Key.outputMode, OutputMode.insert)
         pasteLastShortcut = Self.read(defaults, Key.pasteLastShortcut, PasteLastShortcut.controlOptionV)
+        pasteRawShortcut = Self.read(defaults, Key.pasteRawShortcut, PasteRawShortcut.controlOptionR)
         languageModel = Self.read(defaults, Key.languageModel, LanguageModelChoice.apple)
         fixGrammar = defaults.object(forKey: Key.fixGrammar) as? Bool ?? true
         useKBWhisper = defaults.object(forKey: Key.useKBWhisper) as? Bool ?? false

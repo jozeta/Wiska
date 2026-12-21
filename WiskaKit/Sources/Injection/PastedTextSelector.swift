@@ -1,0 +1,56 @@
+import ApplicationServices
+import Foundation
+
+/// Selects the text Wiska just pasted, via Accessibility, so pasting again replaces it
+/// ("Replace with what I said"). Selects nothing unless the text right before the cursor is
+/// exactly what was pasted and nothing is selected; apps that don't expose their text (most web
+/// views, Electron) get nothing selected, and the caller copies instead.
+@MainActor
+public enum PastedTextSelector {
+    public static func selectPasted(_ pasted: String) -> Bool {
+        guard let element = AXSelectionReader.focusedElement(),
+              let caret = emptySelection(of: element) else { return false }
+        // Read only what can match: the pasted length, plus one for a "\r\n" pair split at the start.
+        let wanted = (pasted as NSString).length + pasted.filter { $0 == "\n" || $0 == "\r\n" }.count + 1
+        let start = max(0, caret - wanted)
+        guard let text = string(of: element, in: NSRange(location: start, length: caret - start)),
+              let found = PastedRange.range(of: pasted, endingAt: (text as NSString).length, in: text)
+        else { return false }
+        var range = CFRange(location: start + found.location, length: found.length)
+        guard let value = AXValueCreate(.cfRange, &range),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
+        else { return false }
+        // Some apps accept the call and ignore it: only a selection that took counts.
+        return selectedRange(of: element).map { $0.location == range.location && $0.length == range.length } ?? false
+    }
+
+    private static func selectedRange(of element: AXUIElement) -> CFRange? {
+        var rangeValue: CFTypeRef?
+        var range = CFRange(location: -1, length: -1)
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID(),
+              AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil } // swiftlint:disable:this force_cast -- AX returns a CFTypeRef; a CF cast cannot fail
+        return range
+    }
+
+    private static func emptySelection(of element: AXUIElement) -> Int? {
+        guard let range = selectedRange(of: element), range.location >= 0, range.length == 0 else { return nil }
+        return range.location
+    }
+
+    private static func string(of element: AXUIElement, in range: NSRange) -> String? {
+        var cfRange = CFRange(location: range.location, length: range.length)
+        var part: CFTypeRef?
+        if let request = AXValueCreate(.cfRange, &cfRange),
+           AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
+                                                      request, &part) == .success,
+           let text = part as? String {
+            return text
+        }
+        // Apps without ranged reads: cut it from the whole value.
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
+              let whole = value as? NSString, NSMaxRange(range) <= whole.length else { return nil }
+        return whole.substring(with: range)
+    }
+}

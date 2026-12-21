@@ -110,6 +110,8 @@ final class FakeCleaner: TextCleaner {
         if let output { return output }
         return "cleaned: \(text)"
     }
+
+    func plain(_ text: String, context: DictationContext) -> String { "plain: \(text)" }
 }
 
 @MainActor

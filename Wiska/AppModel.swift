@@ -93,6 +93,11 @@ final class AppModel {
     @ObservationIgnored private var lastDictationText: String?
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
     @ObservationIgnored private let lastPaster = PasteboardInjector()
+    /// The last dictation pasted into a field whose cleaned text differs from what was said, for
+    /// "Replace with what I said". Spent once used; any new dictation replaces it.
+    private(set) var lastPaste: LastPaste?
+    struct LastPaste { let final: String; let plain: String; let app: String? }
+    @ObservationIgnored private lazy var pasteRawShortcut = GlobalShortcut { [weak self] in self?.pasteWhatISaid() }
 
     init() {
         LegacyMigration.run()   // before any store touches the data folder
@@ -244,6 +249,11 @@ final class AppModel {
             if inField && !settings.firstDictationDone { settings.firstDictationDone = true }
             history?.add(record, retention: settings.historyRetention)
             if !record.finalText.isEmpty { lastDictationText = record.finalText }
+            if inField, let plain = record.plainText, !plain.isEmpty, plain != record.finalText {
+                lastPaste = LastPaste(final: record.finalText, plain: plain, app: record.appBundleID)
+            } else {
+                lastPaste = nil
+            }
             if inField && settings.outputMode == .insert && settings.learnFromCorrections {
                 watchForCorrections(of: record.finalText)
             }
@@ -256,6 +266,7 @@ final class AppModel {
         history?.onDelete = { [weak self] deletion in
             guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
+            lastPaste = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
         parakeetStore.onDownloaded = { [weak self] in
@@ -301,6 +312,7 @@ final class AppModel {
         removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()
+        applyPasteRawShortcut()
         refreshPermissions()
         syncAppleLanguages()   // also frees slots leaked by an earlier run
         warmUpParakeetIfSelected()
@@ -380,6 +392,52 @@ final class AppModel {
         let shortcut = settings.pasteLastShortcut
         if !pasteLastShortcut.register(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) {
             flash("\(shortcut.displayName) is taken by another app", for: .seconds(2))
+        }
+    }
+
+    /// Settings → General → "Replace with what I said": registers the chosen shortcut (or none).
+    func applyPasteRawShortcut() {
+        let shortcut = settings.pasteRawShortcut
+        if !pasteRawShortcut.register(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) {
+            flash("\(shortcut.displayName) is taken by another app", for: .seconds(2))
+        }
+    }
+
+    /// Swaps the last pasted dictation for the words as spoken (cleanup Off). Only text that is
+    /// still right before the cursor, unchanged, is replaced; otherwise what was said is copied.
+    func pasteWhatISaid(after delay: Duration = .zero) {
+        guard let paste = lastPaste else {
+            Self.log.notice("replace with what I said: nothing to replace")
+            flash("Nothing to replace", for: .milliseconds(1_200))
+            return
+        }
+        Task { [weak self] in
+            // From the menu: let it close, so the app underneath has focus again.
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard let self else { return }
+            let sameApp = paste.app == nil || FrontApp.bundleID() == paste.app
+            guard sameApp, PastedTextSelector.selectPasted(paste.final) else {
+                Self.log.notice("replace with what I said: pasted text not found (same app: \(sameApp, privacy: .public)); copied")
+                do {
+                    try await ClipboardCopier().inject(paste.plain)
+                    flash("Couldn't find it — what you said is copied, press ⌘V", for: .milliseconds(2_500))
+                } catch {
+                    flash("Couldn't copy what you said", for: .milliseconds(1_500))
+                }
+                return
+            }
+            do {
+                try await lastPaster.inject(paste.plain)
+                Self.log.notice("replace with what I said: pasted \(Log.words(paste.plain)) words")
+                lastDictationText = paste.plain
+                lastPaste = nil
+            } catch InjectionError.secureInputActive(let app) {
+                Self.log.notice("replace with what I said: blocked by a password field")
+                flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
+            } catch {
+                Self.log.error("replace with what I said failed: \(Log.summary(error), privacy: .public)")
+                flash("Couldn't paste", for: .milliseconds(1_500))
+            }
         }
     }
 

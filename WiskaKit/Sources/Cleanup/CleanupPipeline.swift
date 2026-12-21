@@ -56,18 +56,30 @@ public final class CleanupPipeline: TextCleaner {
                          style: style(context.category), grammar: grammar())
     }
 
-    public func clean(_ text: String, context: DictationContext) async throws -> String {
-        let level = level()
-        let dictionary = dictionary()
+    public func plain(_ text: String, context: DictationContext) -> String {
+        let spoken = spokenSteps(text, context: context, dictionary: dictionary())
+        return SnippetExpander.fill(spoken.text, slots: spoken.slots)
+    }
+
+    /// The steps every level takes: voice commands, snippets (as placeholders) and the dictionary.
+    private func spokenSteps(_ text: String, context: DictationContext,
+                             dictionary: PersonalDictionary) -> (text: String, slots: [String: Snippet]) {
         // The spoken language's words; all ticked languages' when the engine didn't say.
         let rules = context.language?.rules ?? LanguageRules.merged(context.enabledLanguages)
-        let format = context.language?.formatRules ?? FormatRules.merged(context.enabledLanguages)
         // Snippets first: their text never passes through cleanup (placeholders stand in).
         let commanded = context.isRecording ? text : VoiceCommands.apply(text, rules: rules)
         let extracted = SnippetExpander.extract(commanded, snippets: context.isRecording ? [] : snippets())
-        let slots = extracted.slots
         // The dictionary is spelling, not cleanup: it applies at every level.
         let corrected = DictionaryCorrector.apply(extracted.text, dictionary: dictionary, isKnownWord: isKnownWord)
+        return (corrected, extracted.slots)
+    }
+
+    public func clean(_ text: String, context: DictationContext) async throws -> String {
+        let level = level()
+        let dictionary = dictionary()
+        let rules = context.language?.rules ?? LanguageRules.merged(context.enabledLanguages)
+        let format = context.language?.formatRules ?? FormatRules.merged(context.enabledLanguages)
+        let (corrected, slots) = spokenSteps(text, context: context, dictionary: dictionary)
         guard level != .off else { return SnippetExpander.fill(corrected, slots: slots) }
         // Code gets exactly what was said: no model, no fillers removed, no sentence shape.
         if context.category == .code {
