@@ -6,6 +6,8 @@ import Observation
 public protocol UpdatableModelStore: AnyObject {
     var isInstalled: Bool { get }
     var isDownloading: Bool { get }
+    /// The last download failed (the card offers "Try again"); false after a cancel.
+    var downloadFailed: Bool { get }
     /// The installed files' fingerprint (or an older repo sha); nil when not recorded.
     var installedRevision: String? { get }
     /// When the installed model finished downloading.
@@ -157,8 +159,12 @@ public final class ModelUpdateChecker {
         Task { [weak self] in
             guard let self else { return }
             while store.isDownloading { try? await Task.sleep(for: .milliseconds(200)) }
-            // Failed or cancelled: still replacing, until a download completes (`downloadCompleted`).
-            guard store.isInstalled else { return }
+            // Failed: still replacing, until "Try again" completes (`downloadCompleted`). Cancelled:
+            // the card offers a plain "Download", which is a first install.
+            guard store.isInstalled else {
+                if !store.downloadFailed { isUpdating = false }
+                return
+            }
             isUpdating = false
             // Quietly: offline right after a successful download isn't worth an error on the card.
             do { try await check(now: Date()) } catch {

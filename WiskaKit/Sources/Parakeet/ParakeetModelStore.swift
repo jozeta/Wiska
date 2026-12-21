@@ -178,5 +178,9 @@ extension ParakeetModelStore: UpdatableModelStore {
         if case .downloading = status { true } else { false }
     }
 
+    public var downloadFailed: Bool {
+        if case .failed = status { true } else { false }
+    }
+
     public func startDownload() { download() }
 }

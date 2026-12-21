@@ -262,6 +262,26 @@ struct ModelUpdateCheckerTests {
         #expect(seen.value == [.load])
     }
 
+    /// A cancelled update offers "Download" again, not "Try again": that download is a first install.
+    @Test func aCancelledUpdateEndsTheReplacement() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let checker = checker(store)
+        await checker.checkNow()
+        downloader.delay = .seconds(5)
+        checker.downloadUpdate()
+        try await Task.sleep(for: .milliseconds(50))
+        store.cancelDownload()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))   // the update's watcher sees the download stop
+        #expect(!store.isInstalled)
+        #expect(!checker.isUpdating)
+    }
+
     /// Removing the model ends the replacement: downloading it again is a first install.
     @Test func removingTheModelEndsTheReplacement() async throws {
         let downloader = FakeDownloader(installed: true)
