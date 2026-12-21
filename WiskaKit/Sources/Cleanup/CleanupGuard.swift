@@ -31,12 +31,14 @@ public enum CleanupGuard {
             return .reject("new words")
         }
         // An added "not" flips the meaning, so it never counts as an allowed new word; a dropped
-        // one flips it just as much. A stuttered negation ("I don't, I don't think") may go.
+        // one flips it just as much. A negation said twice ("I don't, I don't think", "I don't
+        // know, I really don't know") may lose its repeat, and one taken back ("I can't, I mean
+        // I can come") may go.
         let outputNegations = negationCount(output, rules: rules)
         if outputNegations > negationCount(input, rules: rules) {
             return .reject("negation added")
         }
-        if outputNegations < negationCount(withoutRepeats(input), rules: rules) {
+        if outputNegations < requiredNegations(input, rules: rules) {
             return .reject("negation dropped")
         }
         // A spoken question must stay a question; a statement in its place is an answer.
@@ -71,33 +73,58 @@ public enum CleanupGuard {
     /// rewrite without "?" must keep the question's shape): a question word after fillers or a
     /// lead-in ("so what is…", "okay, vad är…") or starting a later sentence, which may well be a
     /// statement ("…. When you arrive, call me."); "do", "can" and the like, which start
-    /// statements too ("do the dishes"); and a question word anywhere ("tell me what…").
+    /// statements too ("do the dishes"); and an indirect question ("tell me what…"). A question
+    /// word with no asking phrase before it is prose ("jag var hemma", "penso che").
     static func question(_ original: String, rules: LanguageRules) -> Question {
         if original.contains("?") { return .clear }
         // Filler sounds ("um", "eh") don't count: "um is it raining" starts with its question.
         if let first = sentences(original, rules: rules).first?.first, rules.questionWords.contains(first) {
             return .clear
         }
-        if !openers(original, rules: rules).isEmpty
-            || words(original).contains(where: rules.indirectQuestionWords.contains) {
+        if !openers(original, rules: rules).isEmpty || !indirectQuestion(original, rules: rules).isEmpty {
             return .ambiguous
         }
         return .none
     }
 
-    /// A question rewritten as a statement without "?": a sentence's question word ("can you…",
-    /// "so is it…", "zijn de…") no longer starts a sentence ("It is open."), or a word that asks
-    /// wherever it stands ("tell me what…", "whether") is gone. Keeping the question's word order
-    /// without "?" ("So is it open.") is a punctuation miss, not an answer.
+    /// A question rewritten as a statement without "?": a sentence's yes/no question word ("can
+    /// you…", "so is it…", "zijn de…") no longer starts a sentence ("It is open."), or an indirect
+    /// question's word ("tell me what…", "check whether…") is gone. Keeping the question's word
+    /// order without "?" ("So is it open.") is a punctuation miss, not an answer. A question word
+    /// like "when" may move ("When you arrive, call me." → "Call me when you arrive."): answering
+    /// such a question takes new words, which an ambiguous question doesn't get.
     static func turnedIntoStatement(_ original: String, cleaned: String, rules: LanguageRules) -> Bool {
-        var kept = openers(cleaned, rules: rules)
-        for opener in openers(original, rules: rules) {
+        let yesNo = { (text: String) in
+            openers(text, rules: rules).filter { !rules.indirectQuestionWords.contains($0) }
+        }
+        var kept = yesNo(cleaned)
+        for opener in yesNo(original) {
             guard let index = kept.firstIndex(of: opener) else { return true }
             kept.remove(at: index)
         }
         let output = Set(words(cleaned))
-        return words(original).contains { rules.indirectQuestionWords.contains($0) && !output.contains($0) }
+        return indirectQuestion(original, rules: rules).contains { !output.contains($0) }
     }
+
+    /// The question words of indirect questions: those within a few words after an asking
+    /// phrase ("tell me what…", "berätta vad…", "ich frage mich, ob…").
+    static func indirectQuestion(_ text: String, rules: LanguageRules) -> [String] {
+        let words = words(text).filter { !rules.fillerSounds.contains($0) }
+        var found: [String] = []
+        for phrase in rules.indirectQuestionLeadIns where phrase.count <= words.count {
+            for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
+                let end = start + phrase.count
+                let window = words[end..<min(words.count, end + indirectQuestionReach)]
+                if let word = window.first(where: rules.indirectQuestionWords.contains) {
+                    found.append(word)
+                }
+            }
+        }
+        return found
+    }
+
+    /// How many words after an asking phrase its question word may come ("tell me please what").
+    static let indirectQuestionReach = 3
 
     /// Each sentence's question word, if it starts one after fillers and lead-ins ("so is…").
     static func openers(_ text: String, rules: LanguageRules) -> [String] {
@@ -118,6 +145,10 @@ public enum CleanupGuard {
     /// Negations, leaving out a self-correction's "no" ("no wait") and the "t" of "T-shirt":
     /// "t" negates only after a contraction's stem ("can't", "don't").
     static func negationCount(_ words: [String], rules: LanguageRules) -> Int {
+        negationIndices(words, rules: rules).count
+    }
+
+    static func negationIndices(_ words: [String], rules: LanguageRules) -> [Int] {
         var skipped = Set<Int>()
         for phrase in rules.selfCorrections where phrase.count <= words.count {
             for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
@@ -128,13 +159,55 @@ public enum CleanupGuard {
             let word = words[index]
             guard rules.negationWords.contains(word), !skipped.contains(index) else { return false }
             return word != "t" || (index > 0 && contractionStems.contains(words[index - 1]))
-        }.count
+        }
     }
 
     static let contractionStems: Set<String> = [
         "can", "don", "won", "isn", "aren", "wasn", "weren", "didn", "doesn", "hasn", "haven", "hadn",
         "shouldn", "wouldn", "couldn", "mustn", "mightn", "needn", "shan", "ain",
     ]
+
+    /// How many negations a faithful rewrite keeps: one per negated word ("don't know" said twice
+    /// is one), leaving out a stutter ("I don't, I don't think") and a negation taken back by a
+    /// correction right after it that says its word again ("I can't, I mean I can come"). One
+    /// whose word isn't said again stays ("I don't want to go, I mean it").
+    static func requiredNegations(_ input: [String], rules: LanguageRules) -> Int {
+        let words = withoutRepeats(input)
+        let corrections = correctionMarkerStarts(words, rules: rules)
+        var negated = Set<String>()
+        for index in negationIndices(words, rules: rules) {
+            let word = words[index]
+            // The word it negates: before "not"/"inte"/"nicht" and a contraction's "t" ("can't"),
+            // after "never"/"no"/"non".
+            let before = rules.postverbalNegations.contains(word) || word == "t"
+            let attachedIndex = before ? index - 1 : index + 1
+            let attached = words.indices.contains(attachedIndex) ? words[attachedIndex] : ""
+            let retracted = corrections.contains { start, length in
+                start > index && start - index <= retractionReach
+                    && words[(start + length)..<min(words.count, start + length + correctionReach)].contains(attached)
+            }
+            guard !retracted else { continue }
+            // "don't know": the stem and the word after it.
+            let next = word == "t" && words.indices.contains(index + 1) ? " " + words[index + 1] : ""
+            negated.insert(word + " " + attached + next)
+        }
+        return negated.count
+    }
+
+    /// Where each correction ("I mean", "jag menar") starts, and its length in words.
+    static func correctionMarkerStarts(_ words: [String], rules: LanguageRules) -> [(start: Int, length: Int)] {
+        rules.correctionMarkers.filter { $0.count <= words.count }.flatMap { marker in
+            (0...(words.count - marker.count))
+                .filter { Array(words[$0..<$0 + marker.count]) == marker }
+                .map { (start: $0, length: marker.count) }
+        }
+    }
+
+    /// A correction takes back only a negation at most this many words before it, a false start
+    /// ("I can't, I mean…", "non posso, cioè…"), not a whole clause ("I never liked it, I mean…").
+    static let retractionReach = 2
+    /// How far after a correction its restated word may come, in words.
+    static let correctionReach = 5
 
     /// The words with stutters removed: a run said twice in a row ("i don t i don t") once.
     static func withoutRepeats(_ words: [String]) -> [String] {
