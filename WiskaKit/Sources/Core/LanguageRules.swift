@@ -31,11 +31,20 @@ public struct LanguageRules: Sendable, Equatable {
     /// Start statements as often as questions ("do the dishes", "zijn auto"): a question only
     /// when it reads as one.
     public var ambiguousQuestionWords: Set<String> = []
-    /// Words that ask wherever they stand ("tell me what…", "check whether…"): a dictation
-    /// with one gets no new words, and a rewrite without "?" must keep them.
+    /// Question words that ask without starting a sentence when they follow an
+    /// `indirectQuestionLeadIns` phrase ("tell me what…", "check whether…"); elsewhere they are
+    /// prose ("jag var hemma", "penso che"). As openers they never need a "?" kept.
     public var indirectQuestionWords: Set<String> = []
     /// Self-corrections whose first word is a negation ("no wait"): not a negation of the text.
     public var selfCorrections: [[String]] = []
+    /// Phrases that ask for something to be found out ("tell me", "berätta", "ich frage mich"):
+    /// a question word just after one makes an indirect question ("tell me what…").
+    public var indirectQuestionLeadIns: [[String]] = []
+    /// Phrases that take back what was just said ("I mean", "jag menar").
+    public var correctionMarkers: [[String]] = []
+    /// Negations that follow the word they negate ("know not", "vet inte"); the others
+    /// ("don't know", "no puedo") come before it.
+    public var postverbalNegations: Set<String> = []
     /// Everyday words that are a number or a spoken mark in another language
     /// ("komma" is Swedish for "come", English "fire" is Danish for "four").
     public var otherWords: Set<String> = []
@@ -90,6 +99,9 @@ public struct LanguageRules: Sendable, Equatable {
             all.ambiguousQuestionWords.formUnion(rules.ambiguousQuestionWords)
             all.indirectQuestionWords.formUnion(rules.indirectQuestionWords)
             all.selfCorrections += rules.selfCorrections
+            all.indirectQuestionLeadIns += rules.indirectQuestionLeadIns
+            all.correctionMarkers += rules.correctionMarkers
+            all.postverbalNegations.formUnion(rules.postverbalNegations)
             all.otherWords.formUnion(rules.otherWords)
         }
         // A filler sound in one language can be a real word in another (English "um" is
@@ -126,6 +138,9 @@ extension Language {
         rules.ambiguousQuestionWords = ambiguousQuestionWords
         rules.indirectQuestionWords = indirectQuestionWords
         rules.selfCorrections = selfCorrections
+        rules.indirectQuestionLeadIns = indirectQuestionLeadIns.map(Self.phrase)
+        rules.correctionMarkers = correctionMarkers.map(Self.phrase)
+        rules.postverbalNegations = postverbalNegations
         rules.otherWords = otherWords
         return rules
     }
@@ -192,6 +207,59 @@ extension Language {
         case .spanish: [["no", "perdón"]]
         case .portuguese: [["não", "desculpa"]]
         default: []
+        }
+    }
+
+    /// "dis-moi" → ["dis", "moi"]: phrases as the cleanup guard splits words.
+    private static func phrase(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+    }
+
+    private var indirectQuestionLeadIns: [String] {
+        switch self {
+        case .english: ["tell me", "tell us", "do you know", "does anyone know", "i wonder", "wondering",
+                        "let me know", "let us know", "check", "find out", "figure out", "look up", "ask"]
+        case .swedish: ["berätta", "säg", "vet du", "vet ni", "undrar", "kolla", "ta reda på", "fråga"]
+        case .german: ["sag mir", "sag uns", "sagen sie mir", "mir sagen", "uns sagen", "weißt du", "wissen sie",
+                       "ich frage mich", "frag", "prüf", "prüfe", "finde heraus", "finden sie heraus"]
+        case .french: ["dis-moi", "dites-moi", "me dire", "sais-tu", "savez-vous", "tu sais", "vous savez",
+                       "je me demande", "demande", "vérifie", "vérifiez"]
+        case .spanish: ["dime", "dígame", "decirme", "sabes", "sabe usted", "me pregunto", "pregunta",
+                        "comprueba", "averigua"]
+        case .italian: ["dimmi", "mi dica", "dirmi", "sai", "sa dirmi", "mi chiedo", "chiedi", "controlla",
+                        "verifica"]
+        case .portuguese: ["diz-me", "diga-me", "me diga", "me diz", "me dizer", "dizer-me", "sabes", "você sabe",
+                           "pergunto-me", "me pergunto", "pergunta", "verifica"]
+        case .danish: ["fortæl mig", "sig mig", "sige", "ved du", "ved i", "jeg spekulerer på", "jeg undrer mig",
+                       "tjek", "find ud af"]
+        case .dutch: ["vertel me", "vertel mij", "zeg me", "zeg mij", "weet je", "weet jij", "weet u",
+                      "ik vraag me af", "controleer", "zoek uit"]
+        }
+    }
+
+    private var correctionMarkers: [String] {
+        switch self {
+        case .english: ["i mean"]
+        case .swedish: ["jag menar"]
+        case .german: ["ich meine"]
+        case .french: ["je veux dire"]
+        case .spanish: ["quiero decir"]
+        case .italian: ["cioè", "voglio dire"]
+        case .portuguese: ["quero dizer"]
+        case .danish: ["jeg mener"]
+        case .dutch: ["ik bedoel"]
+        }
+    }
+
+    private var postverbalNegations: Set<String> {
+        switch self {
+        case .english: ["not"]
+        case .swedish: ["inte", "ej", "icke", "aldrig"]
+        case .german: ["nicht", "nie", "niemals"]
+        case .french: ["pas", "jamais", "rien"]
+        case .danish: ["ikke", "aldrig", "ej"]
+        case .dutch: ["niet", "nooit"]
+        case .spanish, .italian, .portuguese: []
         }
     }
 

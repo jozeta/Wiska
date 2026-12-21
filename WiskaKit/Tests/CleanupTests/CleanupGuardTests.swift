@@ -436,4 +436,68 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: "I bought a new tee shirt", cleaned: "I bought a new T-shirt.",
                                    level: .polished) == .accept)
     }
+
+    // MARK: Over-rejections from the review of bug check 2
+
+    /// A question word without an asking lead-in ("tell me", "berätta") is ordinary prose: the
+    /// usual new-word allowance applies and a rewrite may drop or move it.
+    @Test(arguments: [
+        (Language.swedish, "jag var hemma igår och läste", "Jag var hemma igår och läste lite.", CleanupLevel.polished),
+        (.italian, "penso che è giusto", "Penso che sia giusto.", .polished),
+        (.english, "if we uh let's meet on monday instead", "Let's meet on Monday instead.", .polished),
+        (.english, "I'll be late. When you arrive, call me", "I'll be late. Call me when you arrive.", .polished),
+        (.portuguese, "acho que como bem em casa", "Acho que como muito bem em casa.", .polished),
+        (.dutch, "ik ga of ik blijf thuis vandaag", "Ik ga, of ik blijf vandaag gewoon thuis.", .polished),
+        (.german, "ich weiß dass er was mitbringt", "Ich weiß, dass er etwas mitbringt.", .light),
+    ])
+    func questionWordsWithoutALeadInAreProse(language: Language, original: String, cleaned: String,
+                                             level: CleanupLevel) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: level, rules: language.rules,
+                                   grammar: level == .light) == .accept)
+    }
+
+    /// With an asking lead-in the question word must stay, wherever the lead-in is.
+    @Test(arguments: [
+        (Language.english, "please find out when the train leaves", "The train leaves at noon."),
+        (.english, "I wonder if the shop is open", "The shop is open."),
+        (.swedish, "kolla om affären är öppen", "Affären är öppen."),
+        (.italian, "mi chiedo se il negozio è aperto", "Il negozio è aperto."),
+        (.dutch, "ik vraag me af of de winkel open is", "De winkel is open."),
+    ])
+    func rejectsAnAnsweredQuestionAfterALeadIn(language: Language, original: String, answer: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished, rules: language.rules) != .accept)
+    }
+
+    /// A negation said twice or taken back may go; the meaning stays.
+    @Test(arguments: [
+        (Language.english, "I don't know, I really don't know", "I really don't know."),
+        (.english, "I can't, I mean I can come", "I can come."),
+        (.swedish, "jag kan inte, jag menar jag kan komma", "Jag kan komma."),
+        (.german, "ich kann nicht, ich meine ich kann kommen", "Ich kann kommen."),
+        (.french, "je peux pas, je veux dire je peux venir", "Je peux venir."),
+        (.spanish, "no puedo, quiero decir puedo ir", "Puedo ir."),
+        (.italian, "non posso, cioè posso venire", "Posso venire."),
+        (.italian, "non posso, voglio dire posso venire", "Posso venire."),
+        (.portuguese, "não posso, quero dizer posso ir", "Posso ir."),
+        (.danish, "jeg kan ikke, jeg mener jeg kan komme", "Jeg kan komme."),
+        (.dutch, "ik kan niet, ik bedoel ik kan komen", "Ik kan komen."),
+    ])
+    func acceptsARepeatedOrRetractedNegationDropped(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: language.rules) == .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged([.english, language])) == .accept)
+    }
+
+    /// A negation before "I mean" stays unless the speaker restates what it negated; two
+    /// different negated predicates both stay.
+    @Test(arguments: [
+        ("I don't want to go, I mean it", "I want to go, I mean it."),
+        ("I can't swim and I can't drive", "I can't swim and I can drive."),
+        ("I don't know, I really don't know", "I really know."),
+        ("I never liked it, I mean I really liked the start", "I liked it, I mean I really liked the start."),
+    ])
+    func stillRejectsANegationThatWasMeant(original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished) != .accept)
+    }
 }

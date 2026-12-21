@@ -104,4 +104,18 @@ struct LanguageRulesTests {
         }
         #expect(LanguageRules.default.selfCorrections.contains(["no", "wait"]))
     }
+
+    /// Every language can tell an indirect question's lead-in ("tell me", "berätta") and a
+    /// self-correction ("I mean", "jag menar").
+    @Test(arguments: Language.allCases)
+    func everyLanguageHasQuestionLeadInsAndCorrectionMarkers(language: Language) {
+        let rules = language.rules
+        #expect(!rules.indirectQuestionLeadIns.isEmpty)
+        #expect(!rules.correctionMarkers.isEmpty)
+        #expect(rules.indirectQuestionLeadIns.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 == $0.lowercased() } })
+        let merged = LanguageRules.merged([.english, language])
+        #expect(rules.indirectQuestionLeadIns.allSatisfy(merged.indirectQuestionLeadIns.contains))
+        #expect(rules.correctionMarkers.allSatisfy(merged.correctionMarkers.contains))
+        #expect(rules.postverbalNegations.isSubset(of: rules.negationWords))
+    }
 }
