@@ -6,24 +6,38 @@ import Core
 public final class ClipboardCopier: TextInjector {
     private let pasteboard: NSPasteboard
     private let concealed: Bool
+    private let clearAfter: Duration
 
-    /// `concealed`: mark the text so clipboard managers don't keep it (text meant for a password field).
-    public init(pasteboard: NSPasteboard = .general, concealed: Bool = false) {
+    /// `concealed`: text meant for a password field. It's marked so clipboard managers skip it,
+    /// and after `clearAfter` the user's earlier clipboard comes back (unless they copied
+    /// something else meanwhile).
+    public init(pasteboard: NSPasteboard = .general, concealed: Bool = false, clearAfter: Duration = .seconds(60)) {
         self.pasteboard = pasteboard
         self.concealed = concealed
+        self.clearAfter = clearAfter
     }
 
     public func inject(_ text: String) async throws {
         AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
-        pasteboard.clearContents()
         guard concealed else {
+            pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
             return
         }
+        let earlier = PasteboardSnapshot.capture(pasteboard)
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data(), forType: PasteboardInjector.concealedType)
+        item.setData(Data(), forType: PasteboardInjector.transientType)
+        pasteboard.clearContents()
         pasteboard.writeObjects([item])
+        let ours = pasteboard.changeCount
+        Task { [pasteboard, clearAfter] in
+            try? await Task.sleep(for: clearAfter)
+            guard pasteboard.changeCount == ours else { return }
+            AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
+            earlier.restore(to: pasteboard)
+        }
     }
 }
 

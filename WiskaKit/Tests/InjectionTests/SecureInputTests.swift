@@ -42,7 +42,28 @@ struct SecureInputTests {
         try await ClipboardCopier(pasteboard: pasteboard, concealed: true).inject("secret")
         #expect(pasteboard.string(forType: .string) == "secret")
         #expect(pasteboard.types?.contains(PasteboardInjector.concealedType) == true)
+        #expect(pasteboard.types?.contains(PasteboardInjector.transientType) == true)
         try await ClipboardCopier(pasteboard: pasteboard).inject("plain")
         #expect(pasteboard.types?.contains(PasteboardInjector.concealedType) == false)
+    }
+
+    /// Text meant for a password field doesn't stay on the clipboard: it's cleared after a while,
+    /// unless the user copied something else meanwhile.
+    @MainActor @Test func aConcealedCopyIsClearedLater() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        try await ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(50)).inject("secret")
+        try await waitFor { pasteboard.string(forType: .string) == nil }
+        #expect(pasteboard.string(forType: .string) == nil)
+
+        try await ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(50)).inject("secret")
+        pasteboard.clearContents()
+        pasteboard.setString("the user's", forType: .string)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(pasteboard.string(forType: .string) == "the user's")
+    }
+
+    private func waitFor(_ condition: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await condition()), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
     }
 }
