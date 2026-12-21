@@ -126,10 +126,16 @@ public struct LanguageRules: Sendable, Equatable {
         }
         all.numberWords.subtract(ordinary)
         all.abbreviations = Abbreviations.merged(languages.map(\.rules.abbreviations), ordinaryWords: ordinary)
-        all.spokenMarks = all.spokenMarks.compactMap { mark in
+        let marks = all.spokenMarks
+        all.spokenMarks = marks.compactMap { mark in
             let phrases = mark.phrases.filter { !ordinary.contains($0) }
+            // Between numbers: what every language with one of these phrases agrees on ("komma" is a
+            // decimal in German, Danish and Dutch); unknown, so the word stays, when they differ.
+            let sharing = marks.filter { !Set($0.phrases).isDisjoint(with: phrases) }
+            let betweenNumbers = Set(sharing.map(\.betweenNumbers)).count == 1 ? mark.betweenNumbers : .unknown
             return phrases.isEmpty ? nil : SpokenMark(phrases, mark.mark, onlyAtEnd: mark.onlyAtEnd, isNoun: mark.isNoun,
-                                                             proseAfter: mark.proseAfter, adjectives: mark.adjectives)
+                                                             proseAfter: mark.proseAfter, adjectives: mark.adjectives,
+                                                             betweenNumbers: betweenNumbers)
         }
         return all
     }

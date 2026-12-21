@@ -143,17 +143,24 @@ struct SpokenEditingTests {
         (.german, "Punkte 1 Komma 2 Komma 3", "Punkte 1, 2, 3"),
         (.french, "les points 1 virgule 2 virgule 3", "les points 1, 2, 3"),
         (.swedish, "punkterna 4 kommatecken 5 kommatecken 6 och 7", "punkterna 4, 5, 6 och 7"),
+        // Decided per number: a list elsewhere in the dictation leaves a price a decimal.
+        (.german, "Es kostet 3 Komma 5 Euro. Punkte 1 Komma 2 Komma 3", "Es kostet 3,5 Euro. Punkte 1, 2, 3"),
+        (.german, "Punkte 1 Komma 2 Komma 3 und es kostet 3 Komma 5 Euro", "Punkte 1, 2, 3 und es kostet 3,5 Euro"),
     ])
     func marksBetweenNumbers(language: Language, input: String, expected: String) {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
-    /// With the language unknown, a comma or full stop between numbers may be either a decimal
-    /// or punctuation: the word stays.
-    @Test func marksBetweenNumbersStayWordsWithMergedRules() {
+    /// With the language unknown, each spoken mark keeps what its languages agree on: "Komma" is a
+    /// decimal in German, Danish and Dutch alike, "comma" a list comma in English. Swedish "komma"
+    /// (come) isn't a mark at all, so with Swedish on it stays a word.
+    @Test func marksBetweenNumbersWithMergedRules() {
         let rules = LanguageRules.merged([.english, .german])
-        #expect(VoiceCommands.apply("count 1 comma 2", rules: rules) == "count 1 comma 2")
-        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: rules) == "Es kostet 3 Komma 5 Euro")
+        #expect(VoiceCommands.apply("count 1 comma 2", rules: rules) == "count 1, 2")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: rules) == "Es kostet 3,5 Euro")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: .merged([.german])) == "Es kostet 3,5 Euro")
+        #expect(VoiceCommands.apply("Det koster 3 komma 5 kroner", rules: .merged([.danish, .dutch])) == "Det koster 3,5 kroner")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: .merged([.german, .swedish])) == "Es kostet 3 Komma 5 Euro")
     }
 
     // Spanish "es" ends sentences ("Así es."): it is no abbreviation, so only the last

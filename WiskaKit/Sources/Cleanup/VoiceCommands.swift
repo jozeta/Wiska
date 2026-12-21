@@ -108,8 +108,10 @@ public enum VoiceCommands {
             .sorted { $0.phrase.count > $1.phrase.count }
         for (phrase, mark) in ordered {
             let blocked = (mark.isNoun ? determiners : []).union(mark.proseAfter)
-            // "1 Komma 2 Komma 3" can't be one decimal number: a chain of them is a list.
-            let list = mark.betweenNumbers == .decimal && isNumberChain(phrase, in: result)
+            // "1 Komma 2 Komma 3" can't be one decimal number: a chain of them is a list. Found as
+            // character offsets before any change; matches are handled back to front, so the text
+            // before each match (and its offset) is still the same.
+            let chains = mark.betweenNumbers == .decimal ? numberChains(phrase, in: result) : []
             for range in commandMatches([phrase], in: result, blockedAfter: blocked,
                                         adjectives: mark.adjectives, determiners: determiners).reversed() {
                 let atEnd = range.upperBound == result.endIndex
@@ -117,7 +119,9 @@ public enum VoiceCommands {
                 let after = result[range.upperBound...]
                 if isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
                    isNumber(after.split(whereSeparator: \.isWhitespace).first?.trimmingSuffix(".,;:!?")) {
-                    switch list ? .mark : mark.betweenNumbers {
+                    let offset = result.distance(from: result.startIndex, to: range.lowerBound)
+                    let inList = chains.contains { $0.contains(offset) }
+                    switch inList ? .mark : mark.betweenNumbers {
                     case .decimal:   // "3 Komma 5" → "3,5"
                         result = String(result[..<range.lowerBound]) + mark.mark + after
                         continue
@@ -137,12 +141,19 @@ public enum VoiceCommands {
         return result
     }
 
-    /// Three or more numbers joined by `phrase` ("1 komma 2 komma 3").
-    private static func isNumberChain(_ phrase: String, in text: String) -> Bool {
+    /// Where three or more numbers are joined by `phrase` ("1 komma 2 komma 3"), as character offsets.
+    private static func numberChains(_ phrase: String, in text: String) -> [Range<Int>] {
         let joiner = phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
             .joined(separator: "\\s+")
         let pattern = "(?i)(?<![\\w,.])\\d+(?:\\s+\(joiner)\\s+\\d+){2,}"
-        return text.range(of: pattern, options: .regularExpression) != nil
+        var chains: [Range<Int>] = []
+        var searchStart = text.startIndex
+        while let found = text.range(of: pattern, options: .regularExpression, range: searchStart..<text.endIndex) {
+            chains.append(text.distance(from: text.startIndex, to: found.lowerBound)
+                          ..< text.distance(from: text.startIndex, to: found.upperBound))
+            searchStart = found.upperBound
+        }
+        return chains
     }
 
     private static func isNumber(_ word: Substring?) -> Bool {
