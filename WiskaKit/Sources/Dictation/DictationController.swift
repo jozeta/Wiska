@@ -64,6 +64,9 @@ public final class DictationController {
 
     private var activeTranscriber: (any Transcriber)?
     private var context = DictationContext()
+    /// Secure input as the dictation started (a password field focused): kept for when the user
+    /// switches apps before the paste, which skips the paste's own check.
+    private var secureAtStart: SecureInputBlock?
     private var capturedSamples = 0
     private var sessionTask: Task<any TranscriptionSession, Error>?
     /// The session being waited for after fn was released (a model download can take minutes).
@@ -178,6 +181,7 @@ public final class DictationController {
         endHandsFree()
         endPreview()
         context = contextProvider()
+        secureAtStart = secureInput()
         let capture: AudioCapture
         do {
             capture = try audio.start()
@@ -307,6 +311,9 @@ public final class DictationController {
             }
             guard !Task.isCancelled else { return }
             state = .injecting
+            if copier != nil, let block = secureAtStart, appChanged() {
+                throw InjectionError.secureInputActive(app: block.app)
+            }
             if try await copyIfAppChanged(finalText) {
                 state = .idle
                 // Delivered, like "Copy to clipboard only": not a failed paste in History or the stats.
@@ -394,8 +401,13 @@ public final class DictationController {
     /// Another app came to the front while the text was being prepared (a model download, a slow
     /// cleanup): pasting there would put the text somewhere the user didn't dictate into, so it goes
     /// to the clipboard instead. Returns whether it did.
+    private func appChanged() -> Bool {
+        guard let started = context.appBundleID, let now = frontmostApp() else { return false }
+        return now != started
+    }
+
     private func copyIfAppChanged(_ text: String) async throws -> Bool {
-        guard let copier, let started = context.appBundleID, let now = frontmostApp(), now != started else {
+        guard let copier, appChanged(), let started = context.appBundleID, let now = frontmostApp() else {
             return false
         }
         Self.log.notice("app changed since dictation started (\(started, privacy: .public) → \(now, privacy: .public)); copied instead of pasting")
