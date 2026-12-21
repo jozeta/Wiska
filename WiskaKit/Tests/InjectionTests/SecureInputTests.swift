@@ -20,7 +20,14 @@ struct SecureInputTests {
     /// The bug: Edge's password field held secure input, and dictation into VS Code was refused.
     @Test func anotherAppsPasswordFieldDoesNotBlock() {
         #expect(decide(focusedIsSecure: false, front: 20, holder: 10) == nil)
-        #expect(decide(focusedIsSecure: nil, front: 20, holder: 10) == nil)
+    }
+
+    /// macOS names only the latest app to turn secure input on; the app in front may have it on
+    /// too. A field Accessibility can't see into (a web view without its tree yet) might be its
+    /// password field: refuse.
+    @Test func aFieldAccessibilityCantSeeBlocks() {
+        #expect(decide(focusedIsSecure: nil, front: 20, holder: 10) == SecureInputBlock(app: "Visual Studio Code"))
+        #expect(decide(enabled: false, focusedIsSecure: nil, front: 20, holder: 10) == nil)
     }
 
     /// The app holding secure input is in front: refuse, whatever field Accessibility reports.
@@ -32,7 +39,7 @@ struct SecureInputTests {
 
     /// Nothing known about who holds it: stay safe and refuse.
     @Test func anUnknownHolderBlocks() {
-        #expect(decide(focusedIsSecure: nil, front: 20, holder: nil) == SecureInputBlock(app: nil))
+        #expect(decide(focusedIsSecure: nil, front: 20, holder: nil) == SecureInputBlock(app: "Visual Studio Code"))
         #expect(decide(focusedIsSecure: false, front: 20, holder: nil) == SecureInputBlock(app: nil))
         #expect(decide(focusedIsSecure: nil, front: nil, holder: 10) == SecureInputBlock(app: "Microsoft Edge"))
         #expect(decide(enabled: false, focusedIsSecure: nil, front: 20, holder: nil) == nil)
@@ -104,6 +111,38 @@ struct SecureInputTests {
         pasteboard.setString("dictated into Slack", forType: .string)
         snapshot.restore(to: pasteboard)
         try await waitFor { pasteboard.string(forType: .string) != "secret" }
+        #expect(pasteboard.string(forType: .string) == "the user's")
+    }
+
+    /// Quitting within the wait: the user's clipboard comes back at once.
+    @MainActor @Test func restoreNowPutsTheUsersClipboardBack() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("the user's", forType: .string)
+        let copier = ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .seconds(60))
+        try await copier.inject("secret")
+        copier.restoreNow()
+        #expect(pasteboard.string(forType: .string) == "the user's")
+    }
+
+    /// The timer fires while a normal dictation is being pasted (Wiska's own transient item is on
+    /// the clipboard, and the paste will put the secret back): it waits for the paste to finish.
+    @MainActor @Test func aPasteInProgressWhenTimeIsUpIsWaitedFor() async throws {
+        let pasteboard = NSPasteboard(name: .init("WiskaTests-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("the user's", forType: .string)
+        let copier = ClipboardCopier(pasteboard: pasteboard, concealed: true, clearAfter: .milliseconds(100),
+                                     pasteWait: .milliseconds(50))
+        try await copier.inject("secret")
+        let snapshot = PasteboardSnapshot.capture(pasteboard)
+        let paste = NSPasteboardItem()
+        paste.setString("dictated into Slack", forType: .string)
+        paste.setData(Data(), forType: PasteboardInjector.transientType)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([paste])
+        try await Task.sleep(for: .milliseconds(250))   // time is up meanwhile
+        snapshot.restore(to: pasteboard)                 // the paste puts the secret back
+        try await waitFor { pasteboard.string(forType: .string) == "the user's" }
         #expect(pasteboard.string(forType: .string) == "the user's")
     }
 

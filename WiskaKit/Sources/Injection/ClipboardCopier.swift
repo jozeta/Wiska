@@ -1,23 +1,28 @@
 import AppKit
 import Core
 
-/// Puts the text on the clipboard and leaves it there (Settings → "Copy to clipboard only").
+/// Puts the text on the clipboard and leaves it there (Settings → "Copy to clipboard only"), or,
+/// `concealed`, for a while only: text a password field refused.
 @MainActor
 public final class ClipboardCopier: TextInjector {
     private let pasteboard: NSPasteboard
     private let concealed: Bool
     private let clearAfter: Duration
+    private let pasteWait: Duration
     /// The user's clipboard from before the first concealed copy, while its restore is pending:
     /// a second copy within the wait keeps it, so the first secret is never what comes back.
     private var pending: (earlier: PasteboardSnapshot, text: String, task: Task<Void, Never>)?
 
-    /// `concealed`: text meant for a password field. It's marked so clipboard managers skip it,
-    /// and after `clearAfter` the user's earlier clipboard comes back (unless they copied
-    /// something else meanwhile).
-    public init(pasteboard: NSPasteboard = .general, concealed: Bool = false, clearAfter: Duration = .seconds(60)) {
+    /// `concealed`: text meant for a password field. It stays on this Mac (no Universal Clipboard),
+    /// is marked so clipboard managers skip it, and after `clearAfter` the user's earlier clipboard
+    /// comes back (unless they copied something else meanwhile). `pasteWait`: how long to wait, at
+    /// that point, for a dictation being pasted to finish putting the clipboard back.
+    public init(pasteboard: NSPasteboard = .general, concealed: Bool = false, clearAfter: Duration = .seconds(60),
+                pasteWait: Duration = .milliseconds(500)) {
         self.pasteboard = pasteboard
         self.concealed = concealed
         self.clearAfter = clearAfter
+        self.pasteWait = pasteWait
     }
 
     public func inject(_ text: String) async throws {
@@ -35,24 +40,47 @@ public final class ClipboardCopier: TextInjector {
         item.setString(text, forType: .string)
         item.setData(Data(), forType: PasteboardInjector.concealedType)
         item.setData(Data(), forType: PasteboardInjector.transientType)
-        pasteboard.clearContents()
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.writeObjects([item])
-        let task = Task { [weak self, pasteboard, clearAfter, text] in
+        let task = Task { [weak self, pasteboard, clearAfter, pasteWait, text, earlier] in
             try? await Task.sleep(for: clearAfter)
+            // A dictation being pasted holds the clipboard briefly and then puts our copy back.
+            for _ in 0..<20 where !Task.isCancelled && Self.wiskaPasteInProgress(pasteboard, ours: text) {
+                try? await Task.sleep(for: pasteWait)
+            }
             guard !Task.isCancelled else { return }
             self?.pending = nil
-            // By content, not change count: a paste meanwhile puts our item back with a new count.
-            guard Self.holds(text, pasteboard) else { return }
-            AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
-            earlier.restore(to: pasteboard)
+            Self.restore(earlier, over: text, in: pasteboard)   // also if the copier itself is gone
         }
         pending = (earlier, text, task)
+    }
+
+    /// Puts the user's earlier clipboard back now if our concealed copy is still there (at quit,
+    /// or when the wait is over).
+    public func restoreNow() {
+        guard let pending else { return }
+        pending.task.cancel()
+        self.pending = nil
+        Self.restore(pending.earlier, over: pending.text, in: pasteboard)
+    }
+
+    private static func restore(_ earlier: PasteboardSnapshot, over text: String, in pasteboard: NSPasteboard) {
+        // By content, not change count: a paste meanwhile puts our item back with a new count.
+        guard holds(text, pasteboard) else { return }
+        AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
+        earlier.restore(to: pasteboard)
     }
 
     /// The clipboard still holds our concealed copy of `text` (the user hasn't copied anything since).
     private static func holds(_ text: String, _ pasteboard: NSPasteboard) -> Bool {
         pasteboard.types?.contains(PasteboardInjector.concealedType) == true
             && pasteboard.string(forType: .string) == text
+    }
+
+    /// Another Wiska item than our copy is on the clipboard: a dictation being pasted, whose
+    /// PasteboardInjector will put back what was there.
+    private static func wiskaPasteInProgress(_ pasteboard: NSPasteboard, ours text: String) -> Bool {
+        pasteboard.types?.contains(PasteboardInjector.transientType) == true && !holds(text, pasteboard)
     }
 }
 

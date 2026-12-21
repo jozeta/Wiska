@@ -5,8 +5,8 @@ import Core
 
 /// Whether the text would go into a password field. Secure input (macOS's guard against key
 /// loggers) is system-wide: a password field left focused in one app turns it on for every app,
-/// so it alone can't decide. It blocks only when the app in front is the one holding it, or when
-/// the focused field itself is a password field.
+/// so it alone can't decide. It blocks when the focused field is a password field, when the app in
+/// front is the one holding it, or when Accessibility can't tell what the focused field is.
 @MainActor
 public enum SecureInput {
     /// Blocked, and by which app, right now.
@@ -24,8 +24,11 @@ public enum SecureInput {
                                    appName: (pid_t) -> String?) -> SecureInputBlock? {
         if focusedIsSecure == true { return SecureInputBlock(app: frontPID.flatMap(appName)) }
         guard enabled else { return nil }
-        // The holder in front blocks whatever the field reports: a `sudo` prompt in a terminal is a
-        // plain text area to Accessibility. Another app's password field doesn't block this one.
+        // A field Accessibility can't see into may be the front app's own password field: macOS
+        // names only the latest app to turn secure input on, so another holder proves nothing.
+        guard focusedIsSecure == false else { return SecureInputBlock(app: (frontPID ?? holderPID).flatMap(appName)) }
+        // A plain field: the holder in front still blocks (a `sudo` prompt in a terminal is a plain
+        // text area to Accessibility); another app's password field doesn't block this one.
         if let holderPID, let frontPID, holderPID != frontPID { return nil }
         return SecureInputBlock(app: holderPID.flatMap(appName))   // the holder in front, or nothing known
     }
