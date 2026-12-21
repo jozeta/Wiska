@@ -108,6 +108,8 @@ public enum VoiceCommands {
             .sorted { $0.phrase.count > $1.phrase.count }
         for (phrase, mark) in ordered {
             let blocked = (mark.isNoun ? determiners : []).union(mark.proseAfter)
+            // "1 Komma 2 Komma 3" can't be one decimal number: a chain of them is a list.
+            let list = mark.betweenNumbers == .decimal && isNumberChain(phrase, in: result)
             for range in commandMatches([phrase], in: result, blockedAfter: blocked,
                                         adjectives: mark.adjectives, determiners: determiners).reversed() {
                 let atEnd = range.upperBound == result.endIndex
@@ -115,7 +117,7 @@ public enum VoiceCommands {
                 let after = result[range.upperBound...]
                 if isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
                    isNumber(after.split(whereSeparator: \.isWhitespace).first?.trimmingSuffix(".,;:!?")) {
-                    switch mark.betweenNumbers {
+                    switch list ? .mark : mark.betweenNumbers {
                     case .decimal:   // "3 Komma 5" → "3,5"
                         result = String(result[..<range.lowerBound]) + mark.mark + after
                         continue
@@ -133,6 +135,14 @@ public enum VoiceCommands {
             }
         }
         return result
+    }
+
+    /// Three or more numbers joined by `phrase` ("1 komma 2 komma 3").
+    private static func isNumberChain(_ phrase: String, in text: String) -> Bool {
+        let joiner = phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+            .joined(separator: "\\s+")
+        let pattern = "(?i)(?<![\\w,.])\\d+(?:\\s+\(joiner)\\s+\\d+){2,}"
+        return text.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func isNumber(_ word: Substring?) -> Bool {

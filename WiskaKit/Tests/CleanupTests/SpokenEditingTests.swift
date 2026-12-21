@@ -139,6 +139,10 @@ struct SpokenEditingTests {
         (.swedish, "adressen är 192 punkt 168 punkt 1 punkt 1", "adressen är 192 punkt 168 punkt 1 punkt 1"),
         (.danish, "opdater til version 2 punktum 1", "opdater til version 2 punktum 1"),
         (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
+        // A chain of them can't be one decimal number: it's a list.
+        (.german, "Punkte 1 Komma 2 Komma 3", "Punkte 1, 2, 3"),
+        (.french, "les points 1 virgule 2 virgule 3", "les points 1, 2, 3"),
+        (.swedish, "punkterna 4 kommatecken 5 kommatecken 6 och 7", "punkterna 4, 5, 6 och 7"),
     ])
     func marksBetweenNumbers(language: Language, input: String, expected: String) {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
