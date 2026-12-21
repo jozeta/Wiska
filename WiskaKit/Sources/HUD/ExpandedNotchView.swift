@@ -47,10 +47,11 @@ struct ExpandedNotchView: View {
         switch model.content {
         case .hidden:
             EmptyView()
-        case .listening(_, let badge, _, let handsFree, let isCommand):
+        case .listening(_, let badge, _, let handsFree, let isCommand, let micSilent):
             HStack(spacing: 6) {
-                ExpandedNotchView.badge(badge, handsFree: handsFree, highlight: model.highlight)
-                Text(isCommand ? "Command" : "Listening").minimumScaleFactor(0.8)
+                ExpandedNotchView.badge(HUDContent.badgeText(badge: badge, micSilent: micSilent), handsFree: handsFree,
+                                        highlight: model.highlight)
+                Text(micSilent ? "No mic input" : isCommand ? "Command" : "Listening").minimumScaleFactor(0.8)
             }
         case .working(let text, _):
             HStack(spacing: 6) {
@@ -81,7 +82,7 @@ struct ExpandedNotchView: View {
     /// What the waveform hears: the voice while listening, silence while working, nothing otherwise.
     static func waveformAudio(for content: HUDContent) -> AudioLevel? {
         switch content {
-        case .listening(let audio, _, _, _, _): audio
+        case .listening(let audio, _, _, _, _, _): audio
         case .working: .silent
         case .hidden, .message, .error: nil
         }

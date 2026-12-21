@@ -6,8 +6,9 @@ import CoreAudio
 public final class SystemOutputVolume: OutputVolume {
     public init() {}
 
-    public func volume() -> Float? {
-        guard let device = Self.defaultOutput() else { return nil }
+    public func defaultDevice() -> UInt32? { Self.defaultOutput() }
+
+    public func volume(of device: UInt32) -> Float? {
         var address = Self.volumeAddress
         guard AudioObjectHasProperty(device, &address) else { return nil }
         var value = Float32(0)
@@ -16,8 +17,7 @@ public final class SystemOutputVolume: OutputVolume {
         return value
     }
 
-    public func setVolume(_ volume: Float) -> Bool {
-        guard let device = Self.defaultOutput() else { return false }
+    public func setVolume(_ volume: Float, of device: UInt32) -> Bool {
         var address = Self.volumeAddress
         var settable = DarwinBoolean(false)
         guard AudioObjectHasProperty(device, &address),

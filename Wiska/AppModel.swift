@@ -97,10 +97,25 @@ final class AppModel {
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
     @ObservationIgnored private let lastPaster = PasteboardInjector()
     /// Settings → General → "Lower other sound while dictating".
-    @ObservationIgnored private let volumeDucker = VolumeDucker(output: SystemOutputVolume())
+    @ObservationIgnored private let volumeDucker = VolumeDucker(
+        output: SystemOutputVolume(),
+        load: { UserDefaults.standard.data(forKey: "duckedVolume")
+            .flatMap { try? JSONDecoder().decode(VolumeDucker.Ducked.self, from: $0) } },
+        save: { state in
+            if let state, let data = try? JSONEncoder().encode(state) {
+                UserDefaults.standard.set(data, forKey: "duckedVolume")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "duckedVolume")
+            }
+        })
     /// The last dictation pasted into a field whose cleaned text differs from what was said, for
     /// "Replace with what I said". Spent once used; any new dictation replaces it.
-    private(set) var lastPaste: LastPaste?
+    private(set) var lastPaste: LastPaste? {
+        didSet { lastPasteGeneration += 1 }
+    }
+    /// Changes with every new or cleared `lastPaste`: a replace that failed puts its dictation back
+    /// only if nothing newer came meanwhile.
+    @ObservationIgnored private var lastPasteGeneration = 0
     struct LastPaste { let final: String; let plain: String; let app: String? }
     @ObservationIgnored private lazy var pasteRawShortcut = GlobalShortcut { [weak self] in self?.pasteWhatISaid() }
 
@@ -324,6 +339,7 @@ final class AppModel {
 
     func start() {
         logLaunch()
+        volumeDucker.restoreLeftover()   // the last run quit or crashed while the sound was down
         removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()
@@ -477,12 +493,15 @@ final class AppModel {
         // Spent at once: a second press while this one runs finds nothing (and doesn't copy over
         // the clipboard the paste is about to put back).
         lastPaste = nil
+        let generation = lastPasteGeneration
         Task { [weak self] in
             // From the menu: let it close, so the app underneath has focus again.
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard let self else { return }
+            // Wiska changes the field now (or the user will, with ⌘V): not the user correcting it.
+            correctionWatcher.cancel()
             let sameApp = paste.app == nil || FrontApp.bundleID() == paste.app
-            guard sameApp, PastedTextSelector.selectPasted(paste.final) else {
+            guard sameApp, let selected = PastedTextSelector.selectPasted(paste.final) else {
                 Self.log.notice("replace with what I said: pasted text not found (same app: \(sameApp, privacy: .public)); copied")
                 do {
                     try await ClipboardCopier().inject(paste.plain)
@@ -492,18 +511,21 @@ final class AppModel {
                 }
                 return
             }
-            // Wiska changes the field now: that's not the user correcting the dictation.
-            correctionWatcher.cancel()
+            /// Nothing changed: the dictation can be replaced again, unless a newer one came.
+            @MainActor func putBack() {
+                PastedTextSelector.placeCaret(at: NSMaxRange(selected))   // no dictation left selected
+                if lastPaste == nil, lastPasteGeneration == generation { lastPaste = paste }
+            }
             do {
                 try await lastPaster.inject(paste.plain)
                 Self.log.notice("replace with what I said: pasted \(Log.words(paste.plain)) words")
                 lastDictationText = paste.plain
             } catch InjectionError.secureInputActive(let app) {
-                lastPaste = paste   // nothing changed: it can be tried again
+                putBack()
                 Self.log.notice("replace with what I said: blocked by a password field")
                 flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
             } catch {
-                lastPaste = paste
+                putBack()
                 Self.log.error("replace with what I said failed: \(Log.summary(error), privacy: .public)")
                 flash("Couldn't paste", for: .milliseconds(1_500))
             }
@@ -1095,10 +1117,9 @@ final class AppModel {
     private func hudContent(for state: DictationController.State, audio: AudioLevel) -> HUDContent {
         switch state {
         case .idle: .hidden
-        case .listening: .listening(audio: audio, badge: controller.micSilent ? "NO MIC"
-                                        : controller.isCommand ? commandBadge : badge,
+        case .listening: .listening(audio: audio, badge: controller.isCommand ? commandBadge : badge,
                                     preview: controller.preview, handsFree: controller.isHandsFree,
-                                    isCommand: controller.isCommand)
+                                    isCommand: controller.isCommand, micSilent: controller.micSilent)
         case .editing: .working("Editing…", activity: .editing)
         case .writing: .working("Writing…", activity: .writing)
         // Downloading Apple's assets, or loading Parakeet into memory.

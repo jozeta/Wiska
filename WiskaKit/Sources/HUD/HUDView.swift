@@ -42,11 +42,11 @@ struct HUDView: View {
         switch model.content {
         case .hidden:
             EmptyView()
-        case .listening(let audio, let badge, let preview, let handsFree, _):
+        case .listening(let audio, let badge, let preview, let handsFree, _, let micSilent):
             VStack(spacing: -Self.previewOverlap) {
                 HStack(spacing: 8) {
                     HStack(spacing: 4) {
-                        Text(badge)
+                        Text(HUDContent.badgeText(badge: badge, micSilent: micSilent))
                         if handsFree { Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)) }
                     }
                     .font(.system(size: 10, weight: .bold, design: .monospaced))

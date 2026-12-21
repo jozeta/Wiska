@@ -7,10 +7,15 @@ import Foundation
 struct ToggleDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Toggle Dictation"
     static let description = IntentDescription("Starts a hands-free dictation, or finishes the one that's listening.")
+    /// Time for Spotlight, Siri or Shortcuts to hand focus back to the app underneath.
+    static let focusDelay: Duration = .milliseconds(500)
     @Dependency private var model: AppModel
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Spotlight, Siri or the Shortcuts app is in front as this runs: give focus back to the
+        // app the text is for, so the dictation starts (and pastes) there.
+        try? await Task.sleep(for: Self.focusDelay)
         model.toggleDictation()
         return .result()
     }
@@ -23,7 +28,7 @@ struct PasteLastDictationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        model.pasteLastDictation()
+        model.pasteLastDictation(after: ToggleDictationIntent.focusDelay)   // not into Spotlight
         return .result()
     }
 }

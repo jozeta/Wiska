@@ -7,21 +7,34 @@ import Foundation
 /// views, Electron) get nothing selected, and the caller copies instead.
 @MainActor
 public enum PastedTextSelector {
-    public static func selectPasted(_ pasted: String) -> Bool {
+    /// The selected range, or nil when the text couldn't be found and selected.
+    public static func selectPasted(_ pasted: String) -> NSRange? {
         guard let element = AXSelectionReader.focusedElement(),
-              let caret = emptySelection(of: element) else { return false }
+              let caret = emptySelection(of: element) else { return nil }
         // Read only what can match: the pasted length, plus one for a "\r\n" pair split at the start.
         let wanted = (pasted as NSString).length + pasted.filter { $0 == "\n" || $0 == "\r\n" }.count + 1
         let start = max(0, caret - wanted)
         guard let text = string(of: element, in: NSRange(location: start, length: caret - start)),
               let found = PastedRange.range(of: pasted, endingAt: (text as NSString).length, in: text)
-        else { return false }
-        var range = CFRange(location: start + found.location, length: found.length)
-        guard let value = AXValueCreate(.cfRange, &range),
-              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
-        else { return false }
+        else { return nil }
+        let range = NSRange(location: start + found.location, length: found.length)
+        guard select(range, in: element) else { return nil }
         // Some apps accept the call and ignore it: only a selection that took counts.
-        return selectedRange(of: element).map { $0.location == range.location && $0.length == range.length } ?? false
+        guard let now = selectedRange(of: element), now.location == range.location, now.length == range.length
+        else { return nil }
+        return range
+    }
+
+    /// Puts the cursor back at `location` with nothing selected (a replace that couldn't paste).
+    public static func placeCaret(at location: Int) {
+        guard let element = AXSelectionReader.focusedElement() else { return }
+        _ = select(NSRange(location: location, length: 0), in: element)
+    }
+
+    private static func select(_ range: NSRange, in element: AXUIElement) -> Bool {
+        var cfRange = CFRange(location: range.location, length: range.length)
+        guard let value = AXValueCreate(.cfRange, &cfRange) else { return false }
+        return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
     }
 
     private static func selectedRange(of element: AXUIElement) -> CFRange? {
