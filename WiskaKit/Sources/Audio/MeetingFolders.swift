@@ -25,9 +25,18 @@ public enum MeetingFolders {
         return pid
     }
 
-    /// Whether a process with this id exists (one of another user's counts too).
+    /// Whether a Wiska with this id is running: a process with that id and our name (a Debug build
+    /// and the installed copy share it). A crashed Wiska's id reused by another program doesn't
+    /// count, or that program would keep the recorded call for as long as it runs.
     public static func isRunning(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == 0 || errno == EPERM
+        guard let name = processName(pid) else { return false }
+        return name == processName(getpid())
+    }
+
+    private static func processName(_ pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXCOMLEN) * 2 + 1)
+        guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// Removes the meeting folders in `directory` whose owner is gone (or unknown), and those of

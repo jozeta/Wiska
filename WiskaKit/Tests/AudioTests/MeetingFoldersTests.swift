@@ -84,9 +84,12 @@ struct MeetingFoldersTests {
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
+    /// A crashed Wiska's id may be reused by another program: only a running process with our
+    /// name keeps its folders.
     @Test func isRunningKnowsThisProcess() {
         #expect(MeetingFolders.isRunning(getpid()))
         #expect(!MeetingFolders.isRunning(99_999_999))
+        #expect(!MeetingFolders.isRunning(1))   // launchd: running, but not Wiska
     }
 
     @Test func sweepingAMissingDirectoryDoesNothing() {
