@@ -16,7 +16,8 @@ public enum VoiceCommands {
             result = String(result[cut...])
         }
         result = deleteSentences(rules.deleteSentence, in: result,
-                                 blockedAfter: rules.determiners.union(rules.infinitiveMarkers))
+                                 blockedAfter: rules.determiners.union(rules.infinitiveMarkers),
+                                 abbreviations: rules.abbreviations)
         result = punctuate(result, marks: rules.spokenMarks, determiners: rules.determiners)
         result = replace(rules.newParagraph, in: result, with: "\n\n", blockedAfter: rules.determiners)
         result = replace(rules.newLine, in: result, with: "\n", blockedAfter: rules.determiners)
@@ -61,14 +62,15 @@ public enum VoiceCommands {
 
     /// "I like cats. I hate dogs. Delete last sentence." → "I like cats.": each command removes
     /// itself and the sentence before it, left to right.
-    private static func deleteSentences(_ phrases: [String], in text: String, blockedAfter blocked: Set<String>) -> String {
+    private static func deleteSentences(_ phrases: [String], in text: String, blockedAfter blocked: Set<String>,
+                                        abbreviations: Abbreviations) -> String {
         guard !phrases.isEmpty else { return text }
         var result = text
         while let command = commandMatches(phrases, in: result, blockedAfter: blocked).first {
             let before = result[..<command.lowerBound]
             // The sentence's own closing mark isn't its start: skip it, then find the one before.
             let body = before.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".!?")))
-            let start = sentenceStart(in: body)
+            let start = sentenceStart(in: body, abbreviations: abbreviations)
             let kept = String(body[..<start]).trimmingCharacters(in: .whitespaces)
             let rest = String(result[command.upperBound...]).trimmingCharacters(in: .whitespaces)
             result = [kept, rest].filter { !$0.isEmpty }.joined(separator: " ")
@@ -76,24 +78,10 @@ public enum VoiceCommands {
         return result
     }
 
-    /// Common abbreviations in the supported languages whose final dot doesn't end a sentence.
-    /// Ones that often end a sentence ("etc.", "m.m.", "ecc.", Spanish "es."), and single letters
-    /// (French "M.", initials), are left out on purpose.
-    private static let abbreviations: Set<String> = [
-        "dr.", "mr.", "mrs.", "ms.", "st.", "e.g.", "i.e.", "vs.", "prof.",   // English
-        "bl.a.", "t.ex.", "d.v.s.", "dvs.", "s.k.", "resp.",                  // Swedish
-        "z.b.", "hr.", "fr.", "bzw.", "d.h.", "u.a.", "ca.",                  // German
-        "mme.", "mlle.", "cf.",                                               // French
-        "sr.", "sra.", "srta.", "dra.", "ud.", "p.ej.",                       // Spanish
-        "sig.", "dott.",                                                      // Italian
-        "srs.", "exa.", "p.ex.",                                              // Portuguese
-        "f.eks.", "hhv.", "evt.",                                             // Danish
-        "dhr.", "mevr.", "bijv.", "o.a.", "d.w.z.",                           // Dutch
-    ]
-
     /// Where the last sentence in `body` starts: after the last newline, or after a .!? that is
-    /// followed by whitespace and doesn't close an abbreviation ("3.5", "Dr. Smith" don't count).
-    private static func sentenceStart(in body: String) -> String.Index {
+    /// followed by whitespace and doesn't close one of the language's abbreviations ("3.5",
+    /// "Dr. Smith" don't count).
+    private static func sentenceStart(in body: String, abbreviations: Abbreviations) -> String.Index {
         var index = body.endIndex
         while index > body.startIndex {
             let current = body.index(before: index)
@@ -103,8 +91,9 @@ public enum VoiceCommands {
             guard ".!?".contains(character), index < body.endIndex, body[index].isWhitespace else { continue }
             if character == "." {
                 let wordStart = body[..<current].lastIndex(where: \.isWhitespace).map(body.index(after:)) ?? body.startIndex
-                let word = body[wordStart...current].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "(\"'“‘«"))
-                if abbreviations.contains(word) { continue }
+                let word = body[wordStart...current].trimmingCharacters(in: CharacterSet(charactersIn: "(\"'“‘«"))
+                let next = body[index...].drop(while: \.isWhitespace).prefix { !$0.isWhitespace }
+                if abbreviations.contains(word, before: next) { continue }
             }
             return index
         }

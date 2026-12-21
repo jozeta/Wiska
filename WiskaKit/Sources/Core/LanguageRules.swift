@@ -48,6 +48,8 @@ public struct LanguageRules: Sendable, Equatable {
     /// Everyday words that are a number or a spoken mark in another language
     /// ("komma" is Swedish for "come", English "fire" is Danish for "four").
     public var otherWords: Set<String> = []
+    /// Words whose final dot doesn't end a sentence ("Dr.", Italian "es.").
+    public var abbreviations = Abbreviations()
 
     /// Words that are ordinary prose in this language.
     var ordinaryWords: Set<String> {
@@ -114,6 +116,7 @@ public struct LanguageRules: Sendable, Equatable {
                 .subtracting(rules.spokenMarks.flatMap(\.phrases)))
         }
         all.numberWords.subtract(ordinary)
+        all.abbreviations = Abbreviations.merged(languages.map(\.rules.abbreviations), ordinaryWords: ordinary)
         all.spokenMarks = all.spokenMarks.compactMap { mark in
             let phrases = mark.phrases.filter { !ordinary.contains($0) }
             return phrases.isEmpty ? nil : SpokenMark(phrases, mark.mark, onlyAtEnd: mark.onlyAtEnd, isNoun: mark.isNoun,
@@ -142,6 +145,9 @@ extension Language {
         rules.correctionMarkers = correctionMarkers.map(Self.phrase)
         rules.postverbalNegations = postverbalNegations
         rules.otherWords = otherWords
+        var abbreviations = abbreviations
+        abbreviations.sentenceOpeners.formUnion(rules.ordinaryWords)
+        rules.abbreviations = abbreviations
         return rules
     }
 
