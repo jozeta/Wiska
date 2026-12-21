@@ -153,6 +153,12 @@ public enum CleanupGuard {
     /// How many words after an asking phrase its question word may come ("tell me please what").
     static let indirectQuestionReach = 3
 
+    /// Words a rewrite may put before an asking phrase ("Please let me know…").
+    static let politeWords: Set<String> = [
+        "please", "kindly", "just", "snälla", "vänligen", "bara", "bitte", "mal", "doch", "s'il", "vous", "plaît",
+        "por", "favor", "per", "piacere", "alsjeblieft", "alstublieft", "even", "venligst", "lige", "gerne",
+    ]
+
     /// Whether the cleaned text answers an indirect question: a new word anywhere (an answer can
     /// also come before the question: "The server is up; please check whether…") that is neither put into a clause between two words
     /// said next to each other or one apart ("…if the shop is really open", "I bought extra milk"
@@ -180,7 +186,10 @@ public enum CleanupGuard {
                 .map { start in ((tokens[..<start].lastIndex(where: \.breakAfter) ?? -1) + 1)..<start }
         }
         return runs.contains { run in
-            if polite.contains(where: { $0.contains(run.lowerBound) && $0.contains(run.upperBound) }) { return false }
+            if polite.contains(where: { $0.contains(run.lowerBound) && $0.contains(run.upperBound) }),
+               run.allSatisfy({ politeWords.contains(words[$0]) }) {
+                return false
+            }
             let before = run.lowerBound - 1, after = run.upperBound + 1
             if before < 0 || tokens[before].breakAfter {
                 // At a clause's start: a fix of its first words ("She and I" for "me and her") is
@@ -444,8 +453,10 @@ public enum CleanupGuard {
         var words = words
         var index = 0
         while index < words.count {
+            // A stutter breaks off: its second copy goes on in the same clause ("I don't, I don't
+            // think"). A whole clause said again ("I don't know. I don't know.") is no stutter.
             let repeated = (1...4).first { length in
-                index + 2 * length <= words.count
+                index + 2 * length < words.count && !words[index + 2 * length - 1].breakAfter
                     && words[index..<index + length].map(\.word) == words[index + length..<index + 2 * length].map(\.word)
             }
             if let repeated {

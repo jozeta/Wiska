@@ -868,4 +868,27 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: "Jag ringde affären. Var det öppet", cleaned: "Jag ringde affären. Det var öppet.",
                                    level: .polished, rules: Language.swedish.rules) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 15
+
+    /// A whole clause said twice is no stutter: each copy the rewrite keeps keeps its "not".
+    @Test(arguments: [
+        ("I don't know. I don't know.", "I don't know. I know."),
+        ("it's not mine, it's not mine", "It's not mine, it's mine."),
+    ])
+    func aClauseSaidTwiceKeepsBothNegations(original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: Language.english.rules) != .accept)
+    }
+
+    @Test func aClauseSaidTwiceMayBeSaidOnce() {
+        #expect(CleanupGuard.check(original: "I don't know. I don't know.", cleaned: "I don't know.",
+                                   level: .polished, rules: Language.english.rules) == .accept)
+    }
+
+    /// Only a polite word goes before an asking phrase; an answer there is caught.
+    @Test func anAnswerBeforeTheAskingPhraseIsCaught() {
+        #expect(CleanupGuard.check(original: "tell me what the capital of France is today please",
+                                   cleaned: "Paris so tell me what the capital of France is today please.",
+                                   level: .polished, rules: Language.english.rules) != .accept)
+    }
 }
