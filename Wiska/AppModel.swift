@@ -402,6 +402,48 @@ final class AppModel {
         }
     }
 
+    /// A window a `wiska://` link asked for; the menu bar label opens it (it has `openWindow`).
+    var windowRequest: WindowRequest?
+    enum WindowRequest: Equatable { case transcribe, whatCanISay, settings }
+
+    /// The link itself may hold anything: only the fact is logged.
+    static func logIgnoredLink() {
+        log.notice("link: not one Wiska knows; ignored")
+    }
+
+    /// A `wiska://` link (Raycast, Alfred, a web page): pastes or opens a window, never the mic.
+    func open(_ link: WiskaLink) {
+        Self.log.notice("link: \(link.rawValue, privacy: .public)")
+        switch link {
+        case .pasteLast: pasteLastDictation()
+        case .pasteWhatISaid: pasteWhatISaid()
+        case .transcribe:
+            transcribeMode = .file
+            windowRequest = .transcribe
+        case .whatCanISay: windowRequest = .whatCanISay
+        case .settings: windowRequest = .settings
+        }
+    }
+
+    /// Shortcuts → Toggle Dictation: starts a hands-free dictation like a double-tap of fn, or
+    /// finishes the one that's listening.
+    func toggleDictation() {
+        switch dictationState {
+        case .idle, .failed:
+            guard missingPermissions.isEmpty else {
+                Self.log.notice("toggle dictation: blocked by missing permissions")
+                flash("Wiska needs Microphone and Accessibility — open Setup", for: .seconds(2))
+                return
+            }
+            handle(.pressed(shifted: false))
+            handle(.locked)
+        case .listening:
+            controller.handle(.finish)
+        case .preparingModel, .transcribing, .cleaning, .editing, .writing, .injecting:
+            break
+        }
+    }
+
     /// Settings → General → "Replace with what I said": registers the chosen shortcut (or none).
     func applyPasteRawShortcut() {
         let shortcut = settings.pasteRawShortcut

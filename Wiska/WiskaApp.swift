@@ -1,13 +1,18 @@
+import AppIntents
+import Core
 import SwiftUI
 
 @main
 struct WiskaApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: AppModel
 
     init() {
         let model = AppModel()
         model.start()
         _model = State(initialValue: model)
+        AppDelegate.model = model
+        AppDependencyManager.shared.add(dependency: model)
     }
 
     var body: some Scene {
@@ -36,9 +41,27 @@ struct WiskaApp: App {
     }
 }
 
+/// Opens `wiska://` links.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static weak var model: AppModel?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            for url in urls {
+                guard let link = WiskaLink(url: url) else {
+                    AppModel.logIgnoredLink()
+                    continue
+                }
+                Self.model?.open(link)
+            }
+        }
+    }
+}
+
 private struct MenuBarLabel: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
@@ -50,6 +73,17 @@ private struct MenuBarLabel: View {
         }
         .onAppear {
             if model.takeOnboardingLaunchOffer() { OnboardingWindow.open(openWindow) }
+        }
+        .onChange(of: model.windowRequest) { _, request in
+            guard let request else { return }
+            model.windowRequest = nil
+            switch request {
+            case .transcribe: TranscribeFileWindow.open(openWindow)
+            case .whatCanISay: WhatCanISayWindow.open(openWindow)
+            case .settings:
+                NSApp.activate()
+                openSettings()
+            }
         }
     }
 }
