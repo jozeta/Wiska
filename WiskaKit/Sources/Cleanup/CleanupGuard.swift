@@ -50,8 +50,9 @@ public enum CleanupGuard {
             return .reject("negation added")
         }
         let inputTokens = clauseTokens(original).filter { !rules.fillerSounds.contains($0.word) }
-        let abandoned = abandonedNegations(inputTokens, output: Set(output), rules: rules)
-        if outputNegations < requiredNegations(inputTokens, rules: rules, abandoned: abandoned) {
+        // On the words without stutters: a stutter's copy is no restart of a false start.
+        let abandoned = abandonedNegations(withoutRepeats(inputTokens), output: Set(output), rules: rules)
+        if outputNegations < requiredNegations(inputTokens, rules: rules, abandoned: abandoned, output: output) {
             return .reject("negation dropped")
         }
         // A spoken question must stay a question; a statement in its place is an answer.
@@ -276,13 +277,13 @@ public enum CleanupGuard {
     /// mean I can come"); one whose word isn't said again stays ("I don't want to go, I mean
     /// it"). Neither do negations in an `abandoned` false start (see `abandonedNegations`), up to
     /// its count.
-    static func requiredNegations(_ input: [Token], rules: LanguageRules, abandoned: [String: Int] = [:]) -> Int {
+    static func requiredNegations(_ input: [Token], rules: LanguageRules, abandoned: [String: Int] = [:],
+                                  output: [String] = []) -> Int {
         let tokens = withoutRepeats(input)
         let words = tokens.map(\.word)
         let corrections = correctionMarkerStarts(words, rules: rules)
         var abandoned = abandoned
-        var negated = Set<[String]>()
-        var count = 0
+        var negated: [[String]: (times: Int, word: String)] = [:]
         for index in negationIndices(words, rules: rules) where !isBareCorrection(tokens, at: index) {
             let word = words[index]
             let attached = attachedWord(words, at: index, rules: rules)
@@ -297,15 +298,24 @@ public enum CleanupGuard {
             guard !retracted else { continue }
             let start = max(0, min(index, attachedIndex(words, at: index, rules: rules)))
             let end = tokens[index...].firstIndex(where: \.breakAfter) ?? tokens.count - 1
-            if negated.insert(Array(words[start...end])).inserted { count += 1 }
+            // Its last word tells whether the rewrite kept the copy ("know" in "don't know").
+            let phrase = Array(words[start...end])
+            negated[phrase, default: (0, phrase.last ?? attached)].times += 1
         }
-        return count
+        // A phrase said again counts once, unless the rewrite keeps its word as often: then each
+        // copy keeps its "not" ("I don't know. I really don't know." → "… I really know." flips one).
+        return negated.values.reduce(0) { count, phrase in
+            count + max(1, min(phrase.times, output.filter { $0 == phrase.word }.count))
+        }
     }
+
+    /// A negation word that, standing alone between commas, corrects what came before.
+    static let bareNo: Set<String> = ["no", "não", "non", "nej", "nein", "nee"]
 
     /// A negation that is a clause of its own between commas or dashes, with more after it: a
     /// correction ("Tuesday, no, Wednesday"), not an answer after a question ("tea? No, thanks").
     static func isBareCorrection(_ tokens: [Token], at index: Int) -> Bool {
-        index > 0 && index + 1 < tokens.count
+        bareNo.contains(tokens[index].word) && index > 0 && index + 1 < tokens.count
             && tokens[index - 1].breakAfter && !tokens[index - 1].sentenceEnd
             && tokens[index].breakAfter && !tokens[index].sentenceEnd
     }

@@ -770,4 +770,19 @@ struct CleanupGuardTests {
     func rejectsAnAnswerBeforeAnIndirectQuestion(language: Language, original: String, cleaned: String) {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 8
+
+    /// A stutter across a comma is still one negation that must stay; a negation between commas
+    /// other than a bare "no" is meant; a repeated phrase whose both copies stay keeps both "not"s.
+    @Test(arguments: [
+        (Language.english, "I don't, I don't think so", "I think so."),
+        (.english, "it's not, it's not working", "It's working."),
+        (.english, "it was, not, a good idea", "It was a good idea."),
+        (.swedish, "det var, inte, en bra idé", "Det var en bra idé."),
+        (.english, "I don't know. I really don't know.", "I don't know. I really know."),
+    ])
+    func rejectsANegationHiddenByARepeatOrCommas(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
+    }
 }
