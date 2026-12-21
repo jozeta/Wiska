@@ -68,6 +68,9 @@ public final class DictationController {
     /// switches apps before the paste, which skips the paste's own check.
     private var secureAtStart: SecureInputBlock?
     private var capturedSamples = 0
+    private var deadMic = DeadMicWatch()
+    /// The microphone has sent only silence so far in this dictation (muted, wrong input).
+    public var micSilent: Bool { deadMic.isSilent }
     private var sessionTask: Task<any TranscriptionSession, Error>?
     /// The session being waited for after fn was released (a model download can take minutes).
     private var finishingSession: Task<any TranscriptionSession, Error>?
@@ -199,6 +202,7 @@ public final class DictationController {
         Self.log.notice("listening: \(String(describing: choice), privacy: .public), \(transcriber.engine.rawValue, privacy: .public)\(transcriber.isReady ? "" : " (model not ready)", privacy: .public), in \(self.context.appBundleID ?? "unknown app", privacy: .public)")
         state = .listening
         capturedSamples = 0
+        deadMic = DeadMicWatch()
         // Load the cleanup model while the user is still talking, for this dictation's language
         // when it's fixed.
         var expected = context
@@ -219,7 +223,7 @@ public final class DictationController {
             }
             for await chunk in capture.chunks {
                 session.append(chunk)
-                self?.capturedSamples += chunk.samples.count
+                self?.noteChunk(chunk)
             }
             // Stream ended while still listening: the recorder stopped on its own
             // (e.g. audio device change). Transcribe what we have. A cancelled task's
@@ -285,7 +289,7 @@ public final class DictationController {
         }
         guard !transcript.text.isEmpty else {
             Self.log.notice("no words heard in \(self.audioSeconds, privacy: .public) s of audio")
-            fail(.noSpeech)
+            fail(deadMic.isSilent ? .micSilent : .noSpeech)
             return
         }
         transcriptionTime = ContinuousClock.now - transcribeStart
@@ -486,6 +490,16 @@ public final class DictationController {
         levelTask = nil
         endPreview()
         audioLevel = .silent
+    }
+
+    private func noteChunk(_ chunk: AudioChunk) {
+        capturedSamples += chunk.samples.count
+        let peak = chunk.samples.reduce(Float(0)) { max($0, abs($1)) }
+        let wasSilent = deadMic.isSilent
+        if deadMic.feed(peak: peak, seconds: Double(capturedSamples) / AudioChunk.sampleRate) {
+            Self.log.notice("microphone sends only silence")
+        }
+        if deadMic.isSilent != wasSilent, state == .listening { notify() }
     }
 
     private func pushLevel(_ frame: AudioLevel) {

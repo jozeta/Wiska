@@ -9,4 +9,8 @@ struct DictationFailureTests {
         #expect(DictationFailure.editFailed.message == "Couldn't edit — try again")
         #expect(DictationFailure.editRefused.message == "Apple Intelligence won't edit this text")
     }
+
+    @Test func deadMicMessagePointsToSoundSettings() {
+        #expect(DictationFailure.micSilent.message == "Mic heard nothing — check the input in System Settings → Sound")
+    }
 }

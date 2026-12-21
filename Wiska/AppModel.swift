@@ -1025,7 +1025,8 @@ final class AppModel {
     private func hudContent(for state: DictationController.State, audio: AudioLevel) -> HUDContent {
         switch state {
         case .idle: .hidden
-        case .listening: .listening(audio: audio, badge: controller.isCommand ? commandBadge : badge,
+        case .listening: .listening(audio: audio, badge: controller.micSilent ? "NO MIC"
+                                        : controller.isCommand ? commandBadge : badge,
                                     preview: controller.preview, handsFree: controller.isHandsFree,
                                     isCommand: controller.isCommand)
         case .editing: .working("Editing…", activity: .editing)

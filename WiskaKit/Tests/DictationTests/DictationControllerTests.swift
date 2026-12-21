@@ -372,6 +372,31 @@ struct DictationControllerTests {
         await controller.currentTask?.value
     }
 
+    /// 2.1 s of zeros (a muted mic): the badge says so while listening, and the failure says
+    /// "Mic heard nothing" instead of "No speech detected".
+    @Test func digitalSilenceIsAMicProblem() async throws {
+        transcriber.session.result = .success("")
+        let controller = makeController()
+        controller.handle(en)
+        audio.emit([Float](repeating: 0, count: 33_600))
+        for _ in 0..<200 where !controller.micSilent { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(controller.micSilent)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(controller.state == .failed(.micSilent))
+    }
+
+    @Test func quietRoomWithNoWordsIsNoSpeech() async {
+        transcriber.session.result = .success("")
+        let controller = makeController()
+        controller.handle(en)
+        audio.emit([Float](repeating: 0.003, count: 33_600))
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(controller.state == .failed(.noSpeech))
+        #expect(!controller.micSilent)
+    }
+
     @Test func cleanupLeavingNothingIsNoSpeech() async {
         // Review I1: saying only "scratch that" must not paste an empty string.
         cleaner.output = "  \n"
