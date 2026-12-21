@@ -533,7 +533,8 @@ final class AppModel {
     }
 
     /// Recorded calls never outlive Wiska. Left over from a crash or a forced quit, they go now;
-    /// at quit (the menu, a restart, an update) the recording stops and every meeting folder goes.
+    /// at quit (the menu, a restart, an update) the recording stops and our meeting folders go.
+    /// Another Wiska that is running (a Debug build beside the installed one) keeps its own.
     private func removeMeetingRecordingsAtQuit() {
         let swept = MeetingFolders.sweep()
         if swept > 0 { Self.log.notice("meeting: removed \(swept) recordings left by an earlier run") }
@@ -541,7 +542,7 @@ final class AppModel {
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
-                MeetingFolders.sweep()
+                MeetingFolders.sweep(removingOwner: getpid())
             }
         }
     }
