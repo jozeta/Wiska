@@ -84,6 +84,16 @@ struct MeetingFoldersTests {
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
+    /// After a reboot Wiska may get its crashed run's id again: at launch a folder named for our
+    /// own id is a leftover, not ours (we haven't recorded anything yet).
+    @Test func theLaunchSweepRemovesAFolderWithOurOwnId() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("mf-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try MeetingFolders.make(in: directory, pid: getpid())
+        #expect(MeetingFolders.sweep(in: directory, isRunning: { _ in true }) == 1)
+    }
+
     /// A crashed Wiska's id may be reused by another program: only a running process with our
     /// name keeps its folders.
     @Test func isRunningKnowsThisProcess() {

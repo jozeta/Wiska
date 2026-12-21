@@ -49,7 +49,9 @@ public enum MeetingFolders {
         guard let names = try? manager.contentsOfDirectory(atPath: directory.path) else { return 0 }
         var removed = 0
         for name in names where name.hasPrefix(prefix) {
-            if let pid = owner(of: name), pid != own, isRunning(pid) { continue }
+            // Our own id is never another live Wiska: at launch it's a crashed run's (the id came
+            // back after a reboot), at quit it's ours to remove.
+            if let pid = owner(of: name), pid != own, pid != getpid(), isRunning(pid) { continue }
             let url = directory.appendingPathComponent(name)
             var isDirectory: ObjCBool = false
             guard manager.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
