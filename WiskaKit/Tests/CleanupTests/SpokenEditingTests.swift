@@ -134,7 +134,10 @@ struct SpokenEditingTests {
         (.italian, "Costa 3 virgola 5 euro", "Costa 3,5 euro"),
         (.portuguese, "Custa 3 vírgula 5 euros", "Custa 3,5 euros"),
         (.danish, "Det koster 3 komma 5 kroner", "Det koster 3,5 kroner"),
-        (.danish, "Kapitel 3 punktum 4 sider", "Kapitel 3. 4 sider"),
+        // "punkt"/"punktum" are also read out as the dot in versions and addresses: the word stays.
+        (.swedish, "uppdatera till version 2 punkt 1", "uppdatera till version 2 punkt 1"),
+        (.swedish, "adressen är 192 punkt 168 punkt 1 punkt 1", "adressen är 192 punkt 168 punkt 1 punkt 1"),
+        (.danish, "opdater til version 2 punktum 1", "opdater til version 2 punktum 1"),
         (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
     ])
     func marksBetweenNumbers(language: Language, input: String, expected: String) {

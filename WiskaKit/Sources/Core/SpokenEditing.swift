@@ -43,7 +43,8 @@ public struct SpokenMark: Sendable, Equatable {
 extension Language {
     /// Punctuation said aloud. Words that are mostly something else ("komma", Swedish for "come")
     /// are left out. Between numbers, the comma is a decimal in every language but English, and
-    /// a full stop is always a mark (English says "point" for its decimal, which isn't a mark).
+    /// a full stop is a mark, except words that are also read out as a dot (Swedish "punkt",
+    /// Danish "punktum": "version 2 punkt 1"), which stay words there.
     var spokenMarks: [SpokenMark] {
         switch self {
         case .english: [
@@ -58,7 +59,7 @@ extension Language {
             SpokenMark(["kommatecken"], ",", betweenNumbers: .decimal), SpokenMark(["punkt"], ".", isNoun: true, proseAfter: [
                 "nästa", "sista", "första", "samma", "varje", "enda"], adjectives: [
                 "andra", "tredje", "viktig", "viktiga", "viktigaste", "svag", "svaga", "stark", "starka",
-                "övrig", "övriga", "ny", "nya"], betweenNumbers: .mark),
+                "övrig", "övriga", "ny", "nya"]),   // between numbers a dot ("version 2 punkt 1"): stays a word
             SpokenMark(["frågetecken"], "?"),
             SpokenMark(["utropstecken"], "!"), SpokenMark(["kolon"], ":"), SpokenMark(["semikolon"], ";")]
         case .german: [
@@ -88,7 +89,7 @@ extension Language {
             SpokenMark(["vírgula"], ",", betweenNumbers: .decimal), SpokenMark(["ponto final"], ".", betweenNumbers: .mark), SpokenMark(["ponto de interrogação"], "?"),
             SpokenMark(["ponto de exclamação"], "!"), SpokenMark(["dois pontos"], ":"), SpokenMark(["ponto e vírgula"], ";")]
         case .danish: [
-            SpokenMark(["komma"], ",", betweenNumbers: .decimal), SpokenMark(["punktum"], ".", betweenNumbers: .mark), SpokenMark(["spørgsmålstegn"], "?"),
+            SpokenMark(["komma"], ",", betweenNumbers: .decimal), SpokenMark(["punktum"], ".")   /* also the dot in versions, addresses */, SpokenMark(["spørgsmålstegn"], "?"),
             SpokenMark(["udråbstegn"], "!"), SpokenMark(["kolon"], ":"), SpokenMark(["semikolon"], ";")]
         case .dutch: [
             SpokenMark(["komma"], ",", betweenNumbers: .decimal), SpokenMark(["punt"], ".", onlyAtEnd: true, isNoun: true, proseAfter: [
