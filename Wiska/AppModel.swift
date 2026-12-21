@@ -246,7 +246,7 @@ final class AppModel {
                 // Whatever this one turns into (a command, a cancel), the last paste is no longer
                 // the text before the cursor.
                 lastPaste = nil
-                if settings.lowerVolumeWhileDictating { volumeDucker.duck() }
+                if settings.lowerVolumeWhileDictating { volumeDucker.duck(after: .milliseconds(400)) }   // a held fn, not a tap
             }
             // Listening is over, however it ended: the sound comes back.
             if state != .listening { volumeDucker.restore() }

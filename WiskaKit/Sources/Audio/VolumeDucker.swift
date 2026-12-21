@@ -29,6 +29,7 @@ public final class VolumeDucker {
     private var current: Ducked?
     /// Lowered devices that were gone when it was time to restore them.
     private var owed: [Ducked] = []
+    private var pending: Task<Void, Never>?
 
     public init(output: any OutputVolume, factor: Float = 0.3,
                 load: @escaping @MainActor () -> [Ducked] = { [] },
@@ -37,6 +38,17 @@ public final class VolumeDucker {
         self.factor = factor
         self.load = load
         self.save = save
+    }
+
+    /// Lowers the sound once `delay` has passed, unless `restore()` comes first: a quick fn tap,
+    /// or fn used with another key, never makes the music dip.
+    public func duck(after delay: Duration) {
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.duck()
+        }
     }
 
     public func duck() {
@@ -51,6 +63,8 @@ public final class VolumeDucker {
     }
 
     public func restore() {
+        pending?.cancel()
+        pending = nil
         guard let state = current else { return }
         current = nil
         if !putBack(state) { owed.append(state) }

@@ -122,6 +122,27 @@ struct VolumeDuckerTests {
         #expect(output.values["speakers"] == 0.5)
     }
 
+    /// A quick fn tap (or fn as a modifier) is over before the delay: the sound never dips.
+    @Test func aShortPressNeverLowersTheSound() async throws {
+        let output = FakeVolume(0.8)
+        let ducker = ducker(output)
+        ducker.duck(after: .milliseconds(80))
+        ducker.restore()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(output.sets.isEmpty)
+        #expect(output.value == 0.8)
+    }
+
+    @Test func aHeldDictationIsLoweredAfterTheDelay() async throws {
+        let output = FakeVolume(0.8)
+        let ducker = ducker(output)
+        ducker.duck(after: .milliseconds(20))
+        for _ in 0..<100 where output.sets.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(abs((output.value ?? 0) - 0.24) < 0.001)
+        ducker.restore()
+        #expect(output.value == 0.8)
+    }
+
     /// The volume change lands after setVolume returns: restore still recognises Wiska's level.
     @Test func aChangeAppliedLaterIsStillRestored() {
         let output = FakeVolume(0.5)
