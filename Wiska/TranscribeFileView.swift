@@ -93,6 +93,9 @@ struct TranscribeFileView: View {
             status
             if model.transcribeMode == .meeting && model.unfinishedMeeting.recording != nil && !isBusy && phase != .recording {
                 unfinishedMeetingRow
+            } else if model.transcribeMode == .file && model.unfinishedMeeting.recording != nil && !isBusy {
+                Label("A meeting recording is waiting to be transcribed: see the Meeting tab.", systemImage: "waveform")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if model.transcribeMode == .meeting, let meeting, !MeetingTranscription.samples(meeting.segments).isEmpty {
                 speakerNames(meeting)
@@ -138,11 +141,11 @@ struct TranscribeFileView: View {
         } isTargeted: { dropTargeted = $0 }
         .onAppear {
             // Closed while recording: the meeting carried on (or the system stopped it), so pick it up again.
+            // An unfinished recording doesn't switch tabs: "Transcribe Audio File…" opens on Audio File,
+            // which mentions it (the Meeting tab offers Transcribe Again / Discard).
             if model.meetingRecorder.isRecording || model.meetingRecorder.interruption != nil {
                 model.transcribeMode = .meeting
                 phase = .recording
-            } else if model.unfinishedMeeting.recording != nil {
-                model.transcribeMode = .meeting
             }
         }
         .onDisappear {
