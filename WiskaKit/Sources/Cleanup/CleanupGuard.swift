@@ -270,10 +270,13 @@ public enum CleanupGuard {
         negationIndices(words, rules: rules).count
     }
 
-    static func negationIndices(_ words: [String], rules: LanguageRules) -> [Int] {
+    /// `kept`: the rewrite's words. A self-correction ("no wait") is cleaned away whole; when its
+    /// other words stay ("there's no wait time" → "…a wait time"), its "no" was a negation.
+    static func negationIndices(_ words: [String], rules: LanguageRules, kept: Set<String>? = nil) -> [Int] {
         var skipped = Set<Int>()
         for phrase in rules.selfCorrections where phrase.count <= words.count {
             for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
+                if let kept, phrase.dropFirst().contains(where: kept.contains) { continue }
                 skipped.insert(start)
             }
         }
@@ -304,7 +307,7 @@ public enum CleanupGuard {
         let corrections = correctionMarkerStarts(words, rules: rules)
         var abandoned = abandoned
         var negated: [[String]: (times: Int, word: String)] = [:]
-        for index in negationIndices(words, rules: rules) where !isBareCorrection(tokens, at: index) {
+        for index in negationIndices(words, rules: rules, kept: Set(output)) where !isBareCorrection(tokens, at: index) {
             let word = words[index]
             let attached = attachedWord(words, at: index, rules: rules)
             if let left = abandoned[word + " " + attached], left > 0 {

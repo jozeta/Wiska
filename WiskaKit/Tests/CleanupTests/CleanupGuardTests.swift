@@ -806,4 +806,16 @@ struct CleanupGuardTests {
                                    cleaned: "Kolla om han kommer i morgon ja han kommer.",
                                    level: .polished, rules: Language.swedish.rules) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 11
+
+    /// "no wait" corrects only after a pause ("Tuesday, no, wait, Wednesday"); "no wait time" is a
+    /// meant negation.
+    @Test(arguments: [
+        (Language.english, "there's no wait time at the clinic", "There's a wait time at the clinic."),
+        (.portuguese, "isso não desculpa o atraso", "Isso desculpa o atraso."),
+    ])
+    func aSelfCorrectionPhraseWithoutAPauseIsANegation(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
+    }
 }
