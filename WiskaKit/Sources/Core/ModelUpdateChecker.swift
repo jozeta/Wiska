@@ -57,6 +57,8 @@ public final class ModelUpdateChecker {
     /// Whether the model was in use when its update started: a failed download may have put the
     /// user's choice back meanwhile (Gemma → Apple), and the finished update restores it.
     @ObservationIgnored private var wasInUse = false
+    /// The update's download failed (and "Try again" finishes it).
+    @ObservationIgnored private var failedDuringUpdate = false
     @ObservationIgnored private let inUse: @MainActor () -> Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
@@ -139,7 +141,10 @@ public final class ModelUpdateChecker {
     /// when the update started. Ends the replacement, so a later download is a first install again.
     public func downloadCompleted() -> DownloadedModelAction {
         defer { isUpdating = false }
-        return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && wasInUse)
+        // A failure may have put the choice back (Gemma → Apple): then the choice from the start
+        // counts. Otherwise the choice now does: the user may have changed it during the download.
+        let inUse = failedDuringUpdate ? wasInUse : inUse()
+        return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && inUse)
     }
 
     /// The user removed the model: a later download is a first install.
@@ -152,6 +157,7 @@ public final class ModelUpdateChecker {
     public func downloadUpdate() {
         guard case .updateAvailable = state else { return }
         wasInUse = inUse()
+        failedDuringUpdate = false
         store.remove()
         isUpdating = true
         store.startDownload()
@@ -162,7 +168,7 @@ public final class ModelUpdateChecker {
             // Failed: still replacing, until "Try again" completes (`downloadCompleted`). Cancelled:
             // the card offers a plain "Download", which is a first install.
             guard store.isInstalled else {
-                if !store.downloadFailed { isUpdating = false }
+                if store.downloadFailed { failedDuringUpdate = true } else { isUpdating = false }
                 return
             }
             isUpdating = false
