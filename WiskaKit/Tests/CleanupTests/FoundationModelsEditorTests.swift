@@ -57,7 +57,8 @@ struct FoundationModelsEditorTests {
         await #expect(throws: EditError.failed) {
             try await editor.edit("some text", instruction: "shorten", language: nil)
         }
-        #expect(ContinuousClock.now - start < .seconds(1))
+        // The model would take 5 s; well under that proves the 100 ms timeout won, even under load.
+        #expect(ContinuousClock.now - start < .seconds(3))
     }
 
     /// A selection that is itself a quotation keeps its quotes; a model that adds quotes loses them.

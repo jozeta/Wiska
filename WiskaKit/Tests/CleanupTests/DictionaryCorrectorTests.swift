@@ -129,7 +129,8 @@ struct DictionaryCorrectorTests {
         let dictionary = PersonalDictionary(words: entries)
         let start = ContinuousClock.now
         let out = DictionaryCorrector.apply(text, dictionary: dictionary)
-        #expect(ContinuousClock.now - start < .milliseconds(40))
+        // Fast is ~10 ms; the limit only has to catch a quadratic slowdown, also on a busy machine.
+        #expect(ContinuousClock.now - start < .milliseconds(250))
         #expect(out.contains("Kvarnholmen") && !out.contains("Kvarnholman"))
     }
 }
