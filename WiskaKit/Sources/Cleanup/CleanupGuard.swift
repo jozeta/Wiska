@@ -157,16 +157,34 @@ public enum CleanupGuard {
     static func answersIndirectQuestion(_ original: String, tokens: [Token], newWords: [Int], input: [String],
                                         grammar: Bool, rules: LanguageRules) -> Bool {
         let new = Set(newWords)
-        return newWords.contains { index in
-            let before = index - 1, after = index + 1
+        // Runs of new words: "going to" for "gonna" is one, standing in for one word said.
+        var runs: [ClosedRange<Int>] = []
+        for index in newWords.sorted() {
+            if let last = runs.last, last.upperBound + 1 == index {
+                runs[runs.count - 1] = last.lowerBound...index
+            } else {
+                runs.append(index...index)
+            }
+        }
+        return runs.contains { run in
+            let before = run.lowerBound - 1, after = run.upperBound + 1
             guard before >= 0, !tokens[before].breakAfter, !new.contains(before) else { return true }
-            let left = tokens[before].word
-            let saidAfterLeft = input.indices.filter { input[$0] == left }.map { $0 + 1 }
-            if grammar, saidAfterLeft.contains(where: { input.indices.contains($0) && isNear(input[$0], tokens[index].word) }) {
+            // The nearest word to the left that was said ("want" in "want to" for "wanna" isn't).
+            var said = before
+            while said > 0, !input.contains(tokens[said].word), !tokens[said - 1].breakAfter, !new.contains(said - 1) {
+                said -= 1
+            }
+            let left = tokens[said].word
+            let gap = before - said   // words between it and the run that stand in for said ones
+            let saidAfterLeft = input.indices.filter { input[$0] == left }.map { $0 + 1 + gap }
+            if grammar, run.count == 1,
+               saidAfterLeft.contains(where: { input.indices.contains($0) && isNear(input[$0], tokens[run.lowerBound].word) }) {
                 return false
             }
-            guard after < tokens.count, !tokens[index].breakAfter, !new.contains(after) else { return true }
+            guard after < tokens.count, !run.contains(where: { tokens[$0].breakAfter }) else { return true }
             let right = tokens[after].word
+            // Put into the clause: its neighbours were said next to each other, or with a word
+            // or two between them that it replaces.
             return !saidAfterLeft.contains { input[$0..<min(input.count, $0 + 2)].contains(right) }
         }
     }

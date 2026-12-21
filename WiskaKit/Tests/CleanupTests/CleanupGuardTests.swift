@@ -785,4 +785,15 @@ struct CleanupGuardTests {
     func rejectsANegationHiddenByARepeatOrCommas(language: Language, original: String, cleaned: String) {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 9
+
+    /// A word swapped for another inside an indirect question is a substitution, not an answer.
+    @Test(arguments: [
+        ("please check if the server's gonna restart tonight", "Please check if the server's going to restart tonight."),
+        ("let me know when you wanna meet up for lunch next week", "Let me know when you want to meet up for lunch next week."),
+    ])
+    func aSubstitutionInsideAnIndirectQuestionIsNoAnswer(original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: Language.english.rules) == .accept)
+    }
 }
