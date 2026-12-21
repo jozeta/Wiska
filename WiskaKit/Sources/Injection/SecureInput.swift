@@ -13,7 +13,7 @@ public enum SecureInput {
     public static func current() -> SecureInputBlock? {
         let focused = focusedField()
         let front = focused?.pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
-        return decide(enabled: IsSecureEventInputEnabled(), focusedIsSecure: focused?.isSecure,
+        return decide(enabled: IsSecureEventInputEnabled(), focusedIsSecure: focused?.isSecure ?? nil,
                       frontPID: front, holderPID: holderPID(),
                       frontIsTerminal: isTerminal(front.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }),
                       appName: { NSRunningApplication(processIdentifier: $0)?.localizedName })
@@ -50,12 +50,16 @@ public enum SecureInput {
 
     /// The focused element's app and whether it's a password field (AppKit, and browsers' password
     /// inputs, report the AXSecureTextField role or subrole).
-    private static func focusedField() -> (pid: pid_t, isSecure: Bool)? {
+    /// `isSecure` is nil when neither role nor subrole could be read (a busy app timing out):
+    /// unknown, which refuses, rather than a plain field.
+    private static func focusedField() -> (pid: pid_t, isSecure: Bool?)? {
         guard let element = AXSelectionReader.focusedElement() else { return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success else { return nil }
         let secure = kAXSecureTextFieldSubrole as String
-        return (pid, string(element, kAXRoleAttribute) == secure || string(element, kAXSubroleAttribute) == secure)
+        let role = string(element, kAXRoleAttribute), subrole = string(element, kAXSubroleAttribute)
+        guard role != nil || subrole != nil else { return (pid, nil) }
+        return (pid, role == secure || subrole == secure)
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {
