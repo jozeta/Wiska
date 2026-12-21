@@ -818,4 +818,22 @@ struct CleanupGuardTests {
     func aSelfCorrectionPhraseWithoutAPauseIsANegation(language: Language, original: String, cleaned: String) {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 12
+
+    /// Kept word for word, "no wait time" keeps its negation on both sides.
+    @Test(arguments: [
+        (Language.english, "there's no wait time at the clinic", "There's no wait time at the clinic."),
+        (.portuguese, "isso não desculpa o atraso", "Isso não desculpa o atraso."),
+    ])
+    func aKeptNoWaitIsAccepted(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+    }
+
+    /// A word added in the asking clause itself, before its phrase, is politeness, not an answer.
+    @Test func aWordAddedBeforeTheAskingPhraseIsNoAnswer() {
+        #expect(CleanupGuard.check(original: "let me know if it works for you tomorrow",
+                                   cleaned: "Please let me know if it works for you tomorrow.",
+                                   level: .polished, rules: Language.english.rules) == .accept)
+    }
 }

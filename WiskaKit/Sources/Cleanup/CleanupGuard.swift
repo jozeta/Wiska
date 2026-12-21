@@ -45,8 +45,10 @@ public enum CleanupGuard {
         // one flips it just as much. A negation said twice ("I don't, I don't think", "I don't
         // know, I really don't know") may lose its repeat, and one taken back ("I can't, I mean
         // I can come") may go.
-        let outputNegations = negationCount(output, rules: rules)
-        if outputNegations > negationCount(input, rules: rules) {
+        // Both sides counted alike: a kept "no wait" ("no wait time") is a negation in each.
+        let outputWords = Set(output)
+        let outputNegations = negationIndices(output, rules: rules, kept: outputWords).count
+        if outputNegations > negationIndices(input, rules: rules, kept: outputWords).count {
             return .reject("negation added")
         }
         let inputTokens = clauseTokens(original).filter { !rules.fillerSounds.contains($0.word) }
@@ -166,7 +168,15 @@ public enum CleanupGuard {
                 runs.append(index...index)
             }
         }
+        // In the asking clause, before its phrase ("Please let me know if…"): politeness, not an answer.
+        let words = tokens.map(\.word)
+        let polite: [Range<Int>] = rules.indirectQuestions.flatMap(\.leadIns).flatMap { phrase in
+            phrase.count > words.count ? [] : (0...(words.count - phrase.count))
+                .filter { Array(words[$0..<$0 + phrase.count]) == phrase }
+                .map { start in ((tokens[..<start].lastIndex(where: \.breakAfter) ?? -1) + 1)..<start }
+        }
         return runs.contains { run in
+            if polite.contains(where: { $0.contains(run.lowerBound) && $0.contains(run.upperBound) }) { return false }
             let before = run.lowerBound - 1, after = run.upperBound + 1
             guard before >= 0, !tokens[before].breakAfter, !new.contains(before) else { return true }
             // The nearest word to the left that was said ("want" in "want to" for "wanna" isn't).
