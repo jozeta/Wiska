@@ -6,6 +6,8 @@ excluded:
   - build
   - build-release
   - DerivedData
+  - .worktrees
+  - .claude/worktrees
 disabled_rules:
   - identifier_name
   - type_name
