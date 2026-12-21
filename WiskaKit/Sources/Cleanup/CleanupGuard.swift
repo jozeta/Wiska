@@ -176,7 +176,9 @@ public enum CleanupGuard {
             }
             let left = tokens[said].word
             let gap = before - said   // words between it and the run that stand in for said ones
+            // Only places inside the input: past its end, nothing was said there.
             let saidAfterLeft = input.indices.filter { input[$0] == left }.map { $0 + 1 + gap }
+                .filter { $0 < input.count }
             if grammar, run.count == 1,
                saidAfterLeft.contains(where: { input.indices.contains($0) && isNear(input[$0], tokens[run.lowerBound].word) }) {
                 return false

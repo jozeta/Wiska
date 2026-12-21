@@ -796,4 +796,14 @@ struct CleanupGuardTests {
     func aSubstitutionInsideAnIndirectQuestionIsNoAnswer(original: String, cleaned: String) {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: Language.english.rules) == .accept)
     }
+
+    // MARK: Review of bug check 2, round 10
+
+    /// Output words that weren't said near the end of the input ("i morgon" for "imorgon") once
+    /// crashed the check; an answer after them is still caught.
+    @Test func wordsSplitNearTheEndDontCrashTheCheck() {
+        #expect(CleanupGuard.check(original: "kolla om han kommer imorgon",
+                                   cleaned: "Kolla om han kommer i morgon ja han kommer.",
+                                   level: .polished, rules: Language.swedish.rules) != .accept)
+    }
 }
