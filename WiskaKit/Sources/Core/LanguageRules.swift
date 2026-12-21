@@ -31,6 +31,11 @@ public struct LanguageRules: Sendable, Equatable {
     /// Start statements as often as questions ("do the dishes", "zijn auto"): a question only
     /// when it reads as one.
     public var ambiguousQuestionWords: Set<String> = []
+    /// Words that ask wherever they stand ("tell me what…", "check whether…"): a dictation
+    /// with one gets no new words, and a rewrite without "?" must keep them.
+    public var indirectQuestionWords: Set<String> = []
+    /// Self-corrections whose first word is a negation ("no wait"): not a negation of the text.
+    public var selfCorrections: [[String]] = []
     /// Everyday words that are a number or a spoken mark in another language
     /// ("komma" is Swedish for "come", English "fire" is Danish for "four").
     public var otherWords: Set<String> = []
@@ -39,6 +44,7 @@ public struct LanguageRules: Sendable, Equatable {
     var ordinaryWords: Set<String> {
         questionWords.union(ambiguousQuestionWords).union(determiners).union(infinitiveMarkers)
             .union(softFillers).union(legitimateRepeats).union(negationWords).union(leadIns).union(otherWords)
+            .union(indirectQuestionWords)
     }
 
     public init(fillerSounds: Set<String>, softFillers: Set<String>, fillerPhrases: [[String]],
@@ -82,6 +88,8 @@ public struct LanguageRules: Sendable, Equatable {
             all.negationWords.formUnion(rules.negationWords)
             all.leadIns.formUnion(rules.leadIns)
             all.ambiguousQuestionWords.formUnion(rules.ambiguousQuestionWords)
+            all.indirectQuestionWords.formUnion(rules.indirectQuestionWords)
+            all.selfCorrections += rules.selfCorrections
             all.otherWords.formUnion(rules.otherWords)
         }
         // A filler sound in one language can be a real word in another (English "um" is
@@ -116,6 +124,8 @@ extension Language {
         rules.negationWords = negations
         rules.leadIns = leadIns
         rules.ambiguousQuestionWords = ambiguousQuestionWords
+        rules.indirectQuestionWords = indirectQuestionWords
+        rules.selfCorrections = selfCorrections
         rules.otherWords = otherWords
         return rules
     }
@@ -156,6 +166,31 @@ extension Language {
         switch self {
         case .english: ["can", "do"]
         case .dutch: ["zijn"]
+        default: []
+        }
+    }
+
+    private var indirectQuestionWords: Set<String> {
+        switch self {
+        case .english: ["what", "who", "when", "where", "why", "how", "which", "whether", "if"]
+        case .swedish: ["vad", "vem", "när", "var", "varför", "hur", "vilken", "vilket", "vilka", "om", "huruvida"]
+        case .german: ["was", "wer", "wann", "wo", "warum", "wie", "welche", "welcher", "welches", "ob"]
+        case .french: ["qui", "quoi", "quand", "où", "pourquoi", "comment", "quel", "quelle", "quels", "quelles",
+                       "si"]
+        case .spanish: ["qué", "quién", "quiénes", "cuándo", "dónde", "cómo", "cuál", "cuáles", "si"]
+        case .italian: ["che", "chi", "cosa", "quando", "dove", "perché", "come", "qual", "quale", "quali", "se"]
+        case .portuguese: ["que", "quem", "quando", "onde", "porque", "porquê", "como", "qual", "quais", "se"]
+        case .danish: ["hvad", "hvem", "hvornår", "hvor", "hvorfor", "hvordan", "hvilken", "hvilket", "hvilke", "om",
+                       "hvorvidt"]
+        case .dutch: ["wat", "wie", "wanneer", "waar", "waarom", "hoe", "welke", "welk", "of"]
+        }
+    }
+
+    private var selfCorrections: [[String]] {
+        switch self {
+        case .english: [["no", "wait"], ["no", "sorry"], ["no", "actually"], ["no", "i", "mean"]]
+        case .spanish: [["no", "perdón"]]
+        case .portuguese: [["não", "desculpa"]]
         default: []
         }
     }
