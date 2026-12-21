@@ -77,14 +77,15 @@ public enum VoiceCommands {
     }
 
     /// Common abbreviations in the supported languages whose final dot doesn't end a sentence.
-    /// Ones that often end a sentence ("etc.", "m.m.", "ecc.") are left out on purpose.
+    /// Ones that often end a sentence ("etc.", "m.m.", "ecc.", Spanish "es."), and single letters
+    /// (French "M.", initials), are left out on purpose.
     private static let abbreviations: Set<String> = [
         "dr.", "mr.", "mrs.", "ms.", "st.", "e.g.", "i.e.", "vs.", "prof.",   // English
         "bl.a.", "t.ex.", "d.v.s.", "dvs.", "s.k.", "resp.",                  // Swedish
         "z.b.", "hr.", "fr.", "bzw.", "d.h.", "u.a.", "ca.",                  // German
-        "m.", "mme.", "mlle.", "cf.",                                         // French
+        "mme.", "mlle.", "cf.",                                               // French
         "sr.", "sra.", "srta.", "dra.", "ud.", "p.ej.",                       // Spanish
-        "sig.", "dott.", "es.",                                               // Italian
+        "sig.", "dott.",                                                      // Italian
         "srs.", "exa.", "p.ex.",                                              // Portuguese
         "f.eks.", "hhv.", "evt.",                                             // Danish
         "dhr.", "mevr.", "bijv.", "o.a.", "d.w.z.",                           // Dutch
@@ -122,10 +123,19 @@ public enum VoiceCommands {
                                         adjectives: mark.adjectives, determiners: determiners).reversed() {
                 let atEnd = range.upperBound == result.endIndex
                 if mark.onlyAtEnd && !atEnd { continue }
-                // A comma or point between two numbers is a decimal ("3 Komma 5"), not a mark.
-                if ",.".contains(mark.mark), isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
-                   isNumber(result[range.upperBound...].split(whereSeparator: \.isWhitespace).first) { continue }
                 let after = result[range.upperBound...]
+                if isNumber(result[..<range.lowerBound].split(whereSeparator: \.isWhitespace).last),
+                   isNumber(after.split(whereSeparator: \.isWhitespace).first?.trimmingSuffix(".,;:!?")) {
+                    switch mark.betweenNumbers {
+                    case .decimal:   // "3 Komma 5" → "3,5"
+                        result = String(result[..<range.lowerBound]) + mark.mark + after
+                        continue
+                    case .unknown where ",.".contains(mark.mark):   // decimal or mark: keep the word
+                        continue
+                    case .mark, .unknown:
+                        break
+                    }
+                }
                 var next = String(after)
                 if ".?!".contains(mark.mark), let first = next.first, first.isLetter {
                     next = first.uppercased() + next.dropFirst()
@@ -149,5 +159,14 @@ public enum VoiceCommands {
             result.replaceSubrange(range, with: replacement)
         }
         return result
+    }
+}
+
+private extension Substring {
+    /// Drops trailing characters from `characters` ("14." → "14").
+    func trimmingSuffix(_ characters: String) -> Substring {
+        var end = endIndex
+        while end > startIndex, characters.contains(self[index(before: end)]) { end = index(before: end) }
+        return self[..<end]
     }
 }
