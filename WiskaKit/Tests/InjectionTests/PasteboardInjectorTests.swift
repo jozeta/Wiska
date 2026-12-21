@@ -28,11 +28,6 @@ struct PasteboardInjectorTests {
                            restoreDelay: .milliseconds(20), secureInput: { secure ? SecureInputBlock(app: "Microsoft Edge") : nil })
     }
 
-    /// The clipboard comes back after the restore delay.
-    private func settle() async {
-        try? await Task.sleep(for: .milliseconds(80))
-    }
-
     /// The dictation is done the moment ⌘V is sent: restoring the clipboard doesn't hold it up.
     @Test func returnsBeforeRestoring() async throws {
         pasteboard.clearContents()
@@ -67,11 +62,10 @@ struct PasteboardInjectorTests {
         let sender = RecordingKeySender(pasteboard: pasteboard)
 
         try await injector(sender).inject("dictated text")
-        await settle()
 
         #expect(sender.seenAtPaste == ["dictated text"])
         #expect(sender.transientAtPaste == [true])
-        #expect(pasteboard.string(forType: .string) == "previous")
+        #expect(await waitUntil { pasteboard.string(forType: .string) == "previous" })
     }
 
     @Test func skipsRestoreWhenSomethingElseWroteToClipboard() async throws {
@@ -83,8 +77,10 @@ struct PasteboardInjectorTests {
             pb.setString("copied by user", forType: .string)
         }
 
-        try await injector(sender).inject("dictated text")
-        await settle()
+        let paster = injector(sender)
+        try await paster.inject("dictated text")
+        // Run the restore now instead of waiting for its timer: it must see the change and skip.
+        paster.restorePending()
 
         #expect(pasteboard.string(forType: .string) == "copied by user")
     }
@@ -112,9 +108,8 @@ struct PasteboardInjectorTests {
         let before = PasteboardSnapshot.capture(pasteboard)
 
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
 
-        #expect(PasteboardSnapshot.capture(pasteboard) == before)
+        #expect(await waitUntil { PasteboardSnapshot.capture(pasteboard) == before })
         #expect(pasteboard.data(forType: .png) == png)
     }
 
@@ -128,16 +123,14 @@ struct PasteboardInjectorTests {
         let before = pasteboard.pasteboardItems?.first?.types
 
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
 
-        #expect(pasteboard.pasteboardItems?.first?.types == before)
+        #expect(await waitUntil { pasteboard.pasteboardItems?.first?.types == before })
     }
 
     @Test func emptyClipboardStaysEmptyAfterPaste() async throws {
         pasteboard.clearContents()
         try await injector(RecordingKeySender(pasteboard: pasteboard)).inject("text")
-        await settle()
-        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(await waitUntil { pasteboard.string(forType: .string) == nil })
     }
 
     @Test func pastesSwedishCharactersExactly() async throws {

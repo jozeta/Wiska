@@ -33,7 +33,7 @@ struct SpokenEditingTests {
         (.swedish, "Jag ska komma imorgon", "Jag ska komma imorgon"),   // "komma" is a verb: not a mark
         (.swedish, "Ett. Två. Radera sista meningen. Tre.", "Ett. Tre."),
         (.german, "Hallo Komma wie geht es dir Fragezeichen", "Hallo, wie geht es dir?"),
-        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3 Komma 5 Euro"),     // a decimal comma
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),     // a decimal comma
         (.french, "Bonjour virgule ça va point d'interrogation", "Bonjour, ça va?"),
         (.french, "Une liste deux-points pommes point-virgule poires", "Une liste: pommes; poires"),
         (.french, "À ce point je pars", "À ce point je pars"),           // "point" only at the end
@@ -90,15 +90,16 @@ struct SpokenEditingTests {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
-    // A number before a mark is a decimal only for comma/point with a number after it too.
+    // A number before a mark is a decimal only for the language's decimal separator with a
+    // number after it too.
     @Test(arguments: [
         (Language.english, "The total is 42 full stop", "The total is 42."),
         (.english, "Can we meet at 5 question mark", "Can we meet at 5?"),
         (.english, "Meet me at 10 comma then lunch", "Meet me at 10, then lunch"),
-        (.swedish, "Det kostar 3 komma 5 kronor", "Det kostar 3 komma 5 kronor"),
+        (.swedish, "Det kostar 3 komma 5 kronor", "Det kostar 3 komma 5 kronor"),   // "komma" isn't a mark
         (.swedish, "Vi ses klockan 5 frågetecken", "Vi ses klockan 5?"),
         (.swedish, "Summan är 42 kommatecken sedan lunch", "Summan är 42, sedan lunch"),
-        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3 Komma 5 Euro"),
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),
         (.german, "Wir treffen uns um 5 Fragezeichen", "Wir treffen uns um 5?"),
         (.german, "Es sind 42 Komma dann Mittag", "Es sind 42, dann Mittag"),
         (.french, "Le total est 42 point final", "Le total est 42."),
@@ -109,12 +110,55 @@ struct SpokenEditingTests {
         (.italian, "Ci vediamo alle 5 punto interrogativo", "Ci vediamo alle 5?"),
         (.portuguese, "O total é 42 ponto final", "O total é 42."),
         (.portuguese, "Até às 5 ponto de interrogação", "Até às 5?"),
-        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3 komma 5 kroner"),
+        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3,5 kroner"),
         (.danish, "Summen er 42 punktum", "Summen er 42."),
-        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3 komma 5 euro"),
+        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
         (.dutch, "Zien we elkaar om 5 vraagteken", "Zien we elkaar om 5?"),
     ])
     func marksAfterNumbers(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    // Between two numbers, the language's decimal separator writes a decimal; English never
+    // uses a decimal comma, so there "comma" is a list comma. Other marks convert as usual.
+    @Test(arguments: [
+        (Language.english, "count 1 comma 2 comma 3", "count 1, 2, 3"),
+        (.english, "Chapter 3 full stop 4 pages", "Chapter 3. 4 pages"),
+        (.swedish, "Det kostar 3 kommatecken 5 kronor", "Det kostar 3,5 kronor"),
+        (.german, "Es kostet 3 Komma 5 Euro", "Es kostet 3,5 Euro"),
+        (.german, "Pi ist etwa 3 Komma 14", "Pi ist etwa 3,14"),
+        (.german, "Pi ist etwa 3 Komma 14.", "Pi ist etwa 3,14."),
+        (.french, "Ça coûte 3 virgule 5 euros", "Ça coûte 3,5 euros"),
+        (.spanish, "Cuesta 3 coma 5 euros", "Cuesta 3,5 euros"),
+        (.spanish, "Capítulo 3 punto final 4 páginas", "Capítulo 3. 4 páginas"),
+        (.italian, "Costa 3 virgola 5 euro", "Costa 3,5 euro"),
+        (.portuguese, "Custa 3 vírgula 5 euros", "Custa 3,5 euros"),
+        (.danish, "Det koster 3 komma 5 kroner", "Det koster 3,5 kroner"),
+        (.danish, "Kapitel 3 punktum 4 sider", "Kapitel 3. 4 sider"),
+        (.dutch, "Het kost 3 komma 5 euro", "Het kost 3,5 euro"),
+    ])
+    func marksBetweenNumbers(language: Language, input: String, expected: String) {
+        #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
+    }
+
+    /// With the language unknown, a comma or full stop between numbers may be either a decimal
+    /// or punctuation: the word stays.
+    @Test func marksBetweenNumbersStayWordsWithMergedRules() {
+        let rules = LanguageRules.merged([.english, .german])
+        #expect(VoiceCommands.apply("count 1 comma 2", rules: rules) == "count 1 comma 2")
+        #expect(VoiceCommands.apply("Es kostet 3 Komma 5 Euro", rules: rules) == "Es kostet 3 Komma 5 Euro")
+    }
+
+    // Spanish "es" ends sentences ("Así es."): it is no abbreviation, so only the last
+    // sentence goes.
+    @Test(arguments: [
+        (Language.spanish, "Así es. Mañana voy al cine borra la última frase", "Así es."),
+        (.spanish, "Eso es. Hoy llueve mucho deshaz eso", "Eso es."),
+        (.spanish, "No lo es. Es tarde. Borra la última frase.", "No lo es."),
+        (.french, "Il est arrivé à 10 h. Il fait beau. Annule ça", "Il est arrivé à 10 h."),
+        (.french, "J'aime le film M. Il est long. Supprime la dernière phrase.", "J'aime le film M."),
+    ])
+    func sentenceEndingWordsAreNoAbbreviations(language: Language, input: String, expected: String) {
         #expect(VoiceCommands.apply(input, rules: language.rules) == expected)
     }
 
