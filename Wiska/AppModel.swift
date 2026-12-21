@@ -246,8 +246,9 @@ final class AppModel {
             }
         }
         // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
+        // An older entry with the same text going leaves the newest dictation, so it stays.
         history?.onDelete = { [weak self] deletion in
-            guard let self, let text = lastDictationText, deletion.removes(text) else { return }
+            guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
