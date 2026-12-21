@@ -500,4 +500,83 @@ struct CleanupGuardTests {
     func stillRejectsANegationThatWasMeant(original: String, flipped: String) {
         #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished) != .accept)
     }
+
+    // MARK: Over-rejections from the review of bug check 2, round 2
+
+    /// An indirect question's lead-in ("let me know if", "sai che", "kolla om") doesn't take away
+    /// the usual new-word allowance: only its question word must stay.
+    @Test(arguments: [
+        (Language.english, "um so I wanted to send the report let me know if you have questions",
+         "So I wanted to send over the report. Let me know if you have questions."),
+        (.english, "I'll check when the train leaves and call you", "I'll check when the train leaves and then call you."),
+        (.italian, "sai che domani vengo anche io", "Sai che domani vengo anch'io."),
+        (.spanish, "sabes que mañana voy a la oficina", "Sabes que mañana también voy a la oficina."),
+        (.portuguese, "sabes que amanhã vou ao escritório", "Sabes que amanhã também vou ao escritório."),
+        (.swedish, "vi måste kolla om koden igen", "Vi måste kolla om hela koden igen."),
+        (.danish, "du skal sige hvad du synes", "Du skal bare sige, hvad du synes."),
+        (.german, "ich frage mich ob das klappt", "Ich frage mich, ob das wirklich klappt."),
+    ])
+    func anIndirectQuestionKeepsTheNewWordAllowance(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged([.english, language])) == .accept)
+    }
+
+    /// An indirect question still may not be answered after it, even with its question word kept.
+    @Test(arguments: [
+        (Language.english, "I wonder if the shop is open", "I wonder if the shop is open. It is."),
+        (.english, "please find out when the train leaves", "Please find out when the train leaves: at noon."),
+        (.english, "let me know if the shop is open", "Let me know if the shop is open, yes it is."),
+        (.swedish, "berätta vad huvudstaden i frankrike är", "Berätta vad huvudstaden i Frankrike är: Paris."),
+        (.german, "sag mir was die hauptstadt von frankreich ist", "Sag mir, was die Hauptstadt von Frankreich ist. Paris."),
+    ])
+    func rejectsAnAnswerAfterAnIndirectQuestion(language: Language, original: String, answer: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .light, rules: language.rules,
+                                   grammar: true) != .accept)
+    }
+
+    /// Polished may drop a false start that holds a negation: the clause was abandoned, not negated.
+    @Test(arguments: [
+        (Language.english, "I don't, I think we should go", "I think we should go."),
+        (.english, "I don't know, I think we should go", "I think we should go."),
+        (.english, "I don't — I think we should go", "I think we should go."),
+        (.swedish, "jag vill inte, jag tror vi borde gå", "Jag tror vi borde gå."),
+        (.german, "ich will nicht, ich glaube wir sollten gehen", "Ich glaube, wir sollten gehen."),
+        (.french, "je veux pas, je pense qu'on devrait partir", "Je pense qu'on devrait partir."),
+        (.spanish, "no quiero, creo que deberíamos ir", "Creo que deberíamos ir."),
+        (.italian, "non voglio, penso che dovremmo andare", "Penso che dovremmo andare."),
+        (.portuguese, "não quero, acho que devíamos ir", "Acho que devíamos ir."),
+        (.danish, "jeg vil ikke, jeg tror vi skal gå", "Jeg tror, vi skal gå."),
+        (.dutch, "ik wil niet, ik denk dat we moeten gaan", "Ik denk dat we moeten gaan."),
+    ])
+    func acceptsAnAbandonedNegatedFalseStartDropped(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged([.english, language])) == .accept)
+    }
+
+    /// A negation before a comma whose clause stays in the rewrite was meant.
+    @Test(arguments: [
+        ("that is not true, I promise", "That is true, I promise."),
+        ("I can't come, sorry", "I can come, sorry."),
+        ("I don't want to go, I mean it", "I want to go, I mean it."),
+    ])
+    func stillRejectsADroppedNegationBeforeAComma(original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished) != .accept)
+    }
+
+    /// A model joining two sentences with a comma keeps the second one's question.
+    @Test(arguments: [
+        (Language.english, "thanks. do you need anything else", "Thanks, do you need anything else."),
+        (.english, "thanks. so is the store open today", "Thanks, so is the store open today."),
+        (.swedish, "Okej tack. Kan du ringa", "Okej, tack, kan du ringa."),
+        (.german, "danke. kann er morgen kommen", "Danke, kann er morgen kommen."),
+        (.dutch, "bedankt. kan je me bellen", "Bedankt, kan je me bellen."),
+    ])
+    func acceptsAQuestionJoinedWithAComma(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
+                                   rules: .merged([.english, language])) == .accept)
+    }
 }
