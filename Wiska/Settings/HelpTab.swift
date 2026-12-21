@@ -6,6 +6,7 @@ import SwiftUI
 struct HelpTab: View {
     let model: AppModel
     @State private var diagnostics = DiagnosticsState.idle
+    @Environment(\.openWindow) private var openWindow
 
     enum DiagnosticsState { case idle, collecting, copied, failed }
 
@@ -37,6 +38,7 @@ struct HelpTab: View {
                 Text("New line, new paragraph, remove everything you said before, remove the last sentence (“\(Language.english.rules.deleteSentence[1])” too) — and punctuation said aloud: comma, full stop, question mark, exclamation mark, colon, semicolon.")
                     .font(.caption).foregroundStyle(.secondary)
                 tip("Lists", "Pause between items: “first eggs, second milk, third bread” becomes a numbered list.")
+                Button("What Can I Say?…") { WhatCanISayWindow.open(openWindow) }
             }
             Section("Editing selected text") {
                 tip("Select, hold fn+⌃, say what to change", "Wiska rewrites the selection on your Mac and replaces it. ⌘Z undoes it.")

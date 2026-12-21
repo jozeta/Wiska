@@ -23,6 +23,9 @@ struct WiskaApp: App {
         Window(TranscribeFileWindow.title, id: TranscribeFileWindow.id) {
             TranscribeFileView(model: model)
         }
+        Window(WhatCanISayWindow.title, id: WhatCanISayWindow.id) {
+            WhatCanISayView(model: model)
+        }
         Window(OnboardingWindow.title, id: OnboardingWindow.id) {
             OnboardingView(model: model)
         }

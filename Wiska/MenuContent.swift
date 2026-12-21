@@ -89,6 +89,9 @@ struct MenuContent: View {
                   systemImage: "arrow.uturn.backward")
         }
         .disabled(model.lastPaste == nil)
+        Button { WhatCanISayWindow.open(openWindow) } label: {
+            Label("What Can I Say?…", systemImage: "text.bubble")
+        }
         Button { HistoryWindow.open(openWindow) } label: {
             Label("History…", systemImage: "clock.arrow.circlepath")
         }
