@@ -243,6 +243,9 @@ final class AppModel {
             // A new dictation: the last one's correction watch ends now.
             if state == .listening && dictationState != .listening {
                 correctionWatcher.finish()
+                // Whatever this one turns into (a command, a cancel), the last paste is no longer
+                // the text before the cursor.
+                lastPaste = nil
                 if settings.lowerVolumeWhileDictating { volumeDucker.duck() }
             }
             // Listening is over, however it ended: the sound comes back.
