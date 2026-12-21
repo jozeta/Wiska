@@ -6,6 +6,8 @@ Releases follow the project's git tags. Entries were reconstructed from the comm
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-21
+
 - Password fields: another app's password field no longer stops dictation everywhere (secure input is system-wide). Wiska refuses only when the field you're typing into is a password field, the app in front holds secure input, or it can't tell. The text is no longer lost: it goes to the clipboard for a minute (hidden from clipboard managers, not sent to other devices, taken off at quit or the next launch), and the message names the app. The same goes for a dictation or fn+⌃ command started in a password field when you switch apps before it's pasted, or with "Copy to clipboard only": it's never copied in plain text or kept in History
 - A password manager's copied password, put back on the clipboard after a dictation, is cleared a minute later (putting it back stopped the manager's own clearing)
 - Cleanup safety check: a model may no longer turn a yes/no or indirect question into a statement ("can you tell me if the store is open" → "The store is open."), or drop a "not" ("I can't come" → "I can come"), in any language. Repeated or corrected negations ("I don't know, I really don't know", "tuesday, no, wednesday"), false starts and sentences joined with a comma or dash still get the model's cleanup
