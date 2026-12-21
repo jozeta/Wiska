@@ -112,10 +112,14 @@ public enum CleanupGuard {
     /// a question takes new words, which an ambiguous question doesn't get. A contracted opener
     /// asks only before a subject ("isn't it…", not "doesn't matter"), but a kept one keeps any
     /// opener ("do not forget" → "Don't forget").
+    /// Question words that are verbs too, and so also open a yes/no question: Swedish "var"
+    /// ("where", "was": "Var det öppet").
+    static let verbQuestionWords: Set<String> = ["var"]
+
     static func turnedIntoStatement(_ original: String, cleaned: String, rules: LanguageRules) -> Bool {
         let yesNo = { (text: String, clauses: Bool, needsSubject: Bool) in
             openers(text, rules: rules, clauses: clauses, contractionNeedsSubject: needsSubject)
-                .filter { !rules.indirectQuestionWords.contains($0) }
+                .filter { !rules.indirectQuestionWords.contains($0) || verbQuestionWords.contains($0) }
         }
         var kept = yesNo(cleaned, true, false)
         for opener in yesNo(original, false, true) {

@@ -860,4 +860,12 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
                                    rules: Language.english.rules, grammar: true) != .accept)
     }
+
+    // MARK: Review of bug check 2, round 14
+
+    /// Swedish "var" is "where" and "was": "Var det öppet" asks, and "Det var öppet." answers.
+    @Test func aSwedishVarQuestionTurnedIntoAStatementIsCaught() {
+        #expect(CleanupGuard.check(original: "Jag ringde affären. Var det öppet", cleaned: "Jag ringde affären. Det var öppet.",
+                                   level: .polished, rules: Language.swedish.rules) != .accept)
+    }
 }
