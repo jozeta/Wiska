@@ -6,10 +6,21 @@ import Testing
 /// Secure input (a password field) is system-wide: one app turning it on must not stop Wiska
 /// typing into every other app. Only the field being typed into decides.
 struct SecureInputTests {
-    private let names: [pid_t: String] = [10: "Microsoft Edge", 20: "Visual Studio Code"]
-    private func decide(enabled: Bool = true, focusedIsSecure: Bool?, front: pid_t?, holder: pid_t?) -> SecureInputBlock? {
+    private let names: [pid_t: String] = [10: "Microsoft Edge", 20: "Visual Studio Code", 30: "Terminal"]
+    private func decide(enabled: Bool = true, focusedIsSecure: Bool?, front: pid_t?, holder: pid_t?,
+                        frontIsTerminal: Bool = false) -> SecureInputBlock? {
         SecureInput.decide(enabled: enabled, focusedIsSecure: focusedIsSecure, frontPID: front, holderPID: holder,
-                           appName: { names[$0] })
+                           frontIsTerminal: frontIsTerminal, appName: { names[$0] })
+    }
+
+    /// A terminal's password prompt (`sudo`) is plain text to Accessibility, and macOS names only the
+    /// latest app to turn secure input on: with it on, a terminal in front is refused, whoever is named.
+    @Test func aTerminalInFrontBlocksWhileSecureInputIsOn() {
+        #expect(decide(focusedIsSecure: false, front: 30, holder: 10, frontIsTerminal: true)
+            == SecureInputBlock(app: "Terminal"))
+        #expect(decide(enabled: false, focusedIsSecure: false, front: 30, holder: nil, frontIsTerminal: true) == nil)
+        #expect(SecureInput.isTerminal("com.apple.Terminal") && SecureInput.isTerminal("com.googlecode.iterm2"))
+        #expect(!SecureInput.isTerminal("com.microsoft.VSCode"))
     }
 
     @Test func aPasswordFieldInFrontBlocksAndNamesItsApp() {
