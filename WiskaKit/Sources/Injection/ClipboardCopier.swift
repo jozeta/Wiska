@@ -5,15 +5,25 @@ import Core
 @MainActor
 public final class ClipboardCopier: TextInjector {
     private let pasteboard: NSPasteboard
+    private let concealed: Bool
 
-    public init(pasteboard: NSPasteboard = .general) {
+    /// `concealed`: mark the text so clipboard managers don't keep it (text meant for a password field).
+    public init(pasteboard: NSPasteboard = .general, concealed: Bool = false) {
         self.pasteboard = pasteboard
+        self.concealed = concealed
     }
 
     public func inject(_ text: String) async throws {
         AXSelectionReader.clipboardWillBeWrittenByWiska(pasteboard)
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        guard concealed else {
+            pasteboard.setString(text, forType: .string)
+            return
+        }
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: PasteboardInjector.concealedType)
+        pasteboard.writeObjects([item])
     }
 }
 

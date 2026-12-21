@@ -25,7 +25,7 @@ struct PasteboardInjectorTests {
 
     private func injector(_ sender: RecordingKeySender, secure: Bool = false) -> PasteboardInjector {
         PasteboardInjector(pasteboard: pasteboard, keySender: sender,
-                           restoreDelay: .milliseconds(20), isSecureInputActive: { secure })
+                           restoreDelay: .milliseconds(20), secureInput: { secure ? SecureInputBlock(app: "Microsoft Edge") : nil })
     }
 
     /// The clipboard comes back after the restore delay.
@@ -38,7 +38,7 @@ struct PasteboardInjectorTests {
         pasteboard.clearContents()
         pasteboard.setString("previous", forType: .string)
         let paster = PasteboardInjector(pasteboard: pasteboard, keySender: RecordingKeySender(pasteboard: pasteboard),
-                                        restoreDelay: .seconds(5), isSecureInputActive: { false })
+                                        restoreDelay: .seconds(5), secureInput: { nil })
         let start = ContinuousClock.now
         try await paster.inject("dictated text")
         #expect(ContinuousClock.now - start < .milliseconds(500))
@@ -53,7 +53,7 @@ struct PasteboardInjectorTests {
         pasteboard.setString("previous", forType: .string)
         let sender = RecordingKeySender(pasteboard: pasteboard)
         let paster = PasteboardInjector(pasteboard: pasteboard, keySender: sender,
-                                        restoreDelay: .seconds(5), isSecureInputActive: { false })
+                                        restoreDelay: .seconds(5), secureInput: { nil })
         try await paster.inject("first")
         try await paster.inject("second")
         #expect(sender.seenAtPaste == ["first", "second"])
@@ -94,7 +94,7 @@ struct PasteboardInjectorTests {
         pasteboard.setString("previous", forType: .string)
         let sender = RecordingKeySender(pasteboard: pasteboard)
 
-        await #expect(throws: InjectionError.secureInputActive) {
+        await #expect(throws: InjectionError.secureInputActive(app: "Microsoft Edge")) {
             try await injector(sender, secure: true).inject("secret")
         }
         #expect(sender.seenAtPaste.isEmpty)

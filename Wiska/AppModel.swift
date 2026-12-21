@@ -170,10 +170,12 @@ final class AppModel {
             editor: SwitchingEditor(choice: { settings.languageModel }, apple: appleEditor, local: localEditor,
                                     appleAvailable: { rewriter.isAvailable }, localAvailable: { gemma.isAvailable }),
             commands: { commandStore.commands },
-            isSecureInput: { IsSecureEventInputEnabled() },
+            // Only a password field where the text would go blocks typing, not one in another app.
+            secureInput: { SecureInput.current() },
             // Another app in front once the text is ready (e.g. after a model download): copy, don't paste.
             frontmostApp: { FrontApp.bundleID() },
-            copier: ClipboardCopier()
+            copier: ClipboardCopier(),
+            passwordFieldCopier: ClipboardCopier(concealed: true)
         )
         self.cleanupRewriter = cleanupRewriter
         self.lexicon = lexicon
@@ -390,9 +392,9 @@ final class AppModel {
             do {
                 try await lastPaster.inject(text)
                 Self.log.notice("paste last: pasted \(Log.words(text)) words")
-            } catch InjectionError.secureInputActive {
+            } catch InjectionError.secureInputActive(let app) {
                 Self.log.notice("paste last: blocked by a password field")
-                flash("Can't paste into a password field", for: .milliseconds(1_500))
+                flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
             } catch {
                 Self.log.error("paste last failed: \(Log.summary(error), privacy: .public)")
                 flash("Couldn't paste", for: .milliseconds(1_500))
