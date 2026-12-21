@@ -147,19 +147,16 @@ public enum CleanupGuard {
     /// How many words after an asking phrase its question word may come ("tell me please what").
     static let indirectQuestionReach = 3
 
-    /// Whether the cleaned text answers an indirect question: a new word from the question's word
-    /// on (from the start if the word is gone) that is neither put into a clause between two words
+    /// Whether the cleaned text answers an indirect question: a new word anywhere (an answer can
+    /// also come before the question: "The server is up; please check whether…") that is neither put into a clause between two words
     /// said next to each other or one apart ("…if the shop is really open", "I bought extra milk"
     /// for "I buyed extra milk") nor, with grammar, a fix of the word said after the one before it
     /// ("…if he goes" for "if he go"). An answer goes at the clause's end ("Tell me what the
     /// capital is Paris") or after a break ("…is open, yes it is").
     static func answersIndirectQuestion(_ original: String, tokens: [Token], newWords: [Int], input: [String],
                                         grammar: Bool, rules: LanguageRules) -> Bool {
-        let asked = Set(indirectQuestion(original, rules: rules))
-        let start = tokens.firstIndex { asked.contains($0.word) } ?? 0
         let new = Set(newWords)
         return newWords.contains { index in
-            guard index >= start else { return false }
             let before = index - 1, after = index + 1
             guard before >= 0, !tokens[before].breakAfter, !new.contains(before) else { return true }
             let left = tokens[before].word
@@ -345,6 +342,9 @@ public enum CleanupGuard {
             let restated = negationIndices(words, rules: rules).contains { later in
                 later > next && words[later] == words[index] && attachedWord(words, at: later, rules: rules) == attached
             }
+            // A false start is restarted: the new clause says the negated word again ("I can't, I can
+            // come"). One that just carries on ("we won't, we promise") keeps its negation required.
+            guard restated || words[(end + 1)...].contains(attached) else { continue }
             let gone = (restated ? [] : [attached]) + words[(index + 1)..<(end + 1)]
             guard gone.allSatisfy({ !output.contains($0) }) else { continue }
             let verbSaid = attachedIndex > index && attachedIndex <= end

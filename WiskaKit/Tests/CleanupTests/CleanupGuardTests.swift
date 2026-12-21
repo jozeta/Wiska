@@ -552,7 +552,10 @@ struct CleanupGuardTests {
                                    grammar: true) != .accept)
     }
 
-    /// Polished may drop a false start that holds a negation: the clause was abandoned, not negated.
+    /// A dropped negated false start without a restart of its word reads exactly like a meant
+    /// negation followed by more ("we won't, we promise"): the words can't tell them apart, so it's
+    /// rejected and the rule-based cleanup is used (the safe side). A restart that repeats the
+    /// word ("I can't, I can come") may still drop it: see the tests around this one.
     @Test(arguments: [
         (Language.english, "I don't, I think we should go", "I think we should go."),
         (.english, "I don't know, I think we should go", "I think we should go."),
@@ -566,10 +569,10 @@ struct CleanupGuardTests {
         (.danish, "jeg vil ikke, jeg tror vi skal gå", "Jeg tror, vi skal gå."),
         (.dutch, "ik wil niet, ik denk dat we moeten gaan", "Ik denk dat we moeten gaan."),
     ])
-    func acceptsAnAbandonedNegatedFalseStartDropped(language: Language, original: String, cleaned: String) {
-        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) == .accept)
+    func aNegatedFalseStartWithoutARestartIsKept(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
         #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished,
-                                   rules: .merged([.english, language])) == .accept)
+                                   rules: .merged([.english, language])) != .accept)
     }
 
     /// A negation before a comma whose clause stays in the rewrite was meant.
@@ -742,5 +745,29 @@ struct CleanupGuardTests {
     @Test func stillRejectsARepeatedNegationDroppedEntirely() {
         #expect(CleanupGuard.check(original: "I don't, I really don't know", cleaned: "I really know.",
                                    level: .polished) != .accept)
+    }
+
+    // MARK: Review of bug check 2, round 7
+
+    /// A negation followed by a clause that just carries on is meant, not a false start: only a
+    /// restart that says the negated word again ("I can't, I can come") may drop it.
+    @Test(arguments: [
+        (Language.english, "we won't, we promise", "We promise."),
+        (.english, "I can't, I'm busy", "I'm busy."),
+        (.spanish, "no puedo, tengo trabajo", "Tengo trabajo."),
+        (.swedish, "jag kan inte, jag är upptagen", "Jag är upptagen."),
+    ])
+    func rejectsANegationDroppedBeforeAClauseThatCarriesOn(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
+    }
+
+    /// An answer may not come before an indirect question either.
+    @Test(arguments: [
+        (Language.english, "please check whether the server is down",
+         "The server is up; please check whether the server is down."),
+        (.swedish, "kan du kolla om servern är nere", "Servern är uppe, kan du kolla om servern är nere?"),
+    ])
+    func rejectsAnAnswerBeforeAnIndirectQuestion(language: Language, original: String, cleaned: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: cleaned, level: .polished, rules: language.rules) != .accept)
     }
 }
