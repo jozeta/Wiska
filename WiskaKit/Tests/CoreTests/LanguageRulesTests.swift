@@ -117,5 +117,7 @@ struct LanguageRulesTests {
         #expect(rules.indirectQuestionLeadIns.allSatisfy(merged.indirectQuestionLeadIns.contains))
         #expect(rules.correctionMarkers.allSatisfy(merged.correctionMarkers.contains))
         #expect(rules.postverbalNegations.isSubset(of: rules.negationWords))
+        #expect(!rules.subjectPronouns.isEmpty && rules.subjectPronouns.allSatisfy { $0 == $0.lowercased() })
+        #expect(rules.subjectPronouns.isSubset(of: merged.subjectPronouns))
     }
 }

@@ -45,6 +45,10 @@ public struct LanguageRules: Sendable, Equatable {
     /// Negations that follow the word they negate ("know not", "vet inte"); the others
     /// ("don't know", "no puedo") come before it.
     public var postverbalNegations: Set<String> = []
+    /// Subject pronouns ("I", "jag", "ich"): one after a negation's clause breaks off starts a
+    /// new clause ("I don't, I think…"), where other words go on with it ("I do not, honestly,
+    /// want to").
+    public var subjectPronouns: Set<String> = []
     /// Everyday words that are a number or a spoken mark in another language
     /// ("komma" is Swedish for "come", English "fire" is Danish for "four").
     public var otherWords: Set<String> = []
@@ -104,6 +108,7 @@ public struct LanguageRules: Sendable, Equatable {
             all.indirectQuestionLeadIns += rules.indirectQuestionLeadIns
             all.correctionMarkers += rules.correctionMarkers
             all.postverbalNegations.formUnion(rules.postverbalNegations)
+            all.subjectPronouns.formUnion(rules.subjectPronouns)
             all.otherWords.formUnion(rules.otherWords)
         }
         // A filler sound in one language can be a real word in another (English "um" is
@@ -144,6 +149,7 @@ extension Language {
         rules.indirectQuestionLeadIns = indirectQuestionLeadIns.map(Self.phrase)
         rules.correctionMarkers = correctionMarkers.map(Self.phrase)
         rules.postverbalNegations = postverbalNegations
+        rules.subjectPronouns = subjectPronouns
         rules.otherWords = otherWords
         var abbreviations = abbreviations
         abbreviations.sentenceOpeners.formUnion(rules.ordinaryWords)
@@ -266,6 +272,22 @@ extension Language {
         case .danish: ["ikke", "aldrig", "ej"]
         case .dutch: ["niet", "nooit"]
         case .spanish, .italian, .portuguese: []
+        }
+    }
+
+    private var subjectPronouns: Set<String> {
+        switch self {
+        case .english: ["i", "we", "you", "he", "she", "it", "they"]
+        case .swedish: ["jag", "vi", "du", "ni", "han", "hon", "den", "det", "de", "man"]
+        case .german: ["ich", "wir", "du", "ihr", "er", "sie", "es", "man"]
+        // "j'pense" splits into "j" and "pense".
+        case .french: ["je", "j", "nous", "tu", "vous", "il", "elle", "on", "ils", "elles"]
+        case .spanish: ["yo", "nosotros", "nosotras", "tú", "vosotros", "vosotras", "usted", "ustedes", "él",
+                        "ella", "ellos", "ellas"]
+        case .italian: ["io", "noi", "tu", "voi", "lui", "lei", "loro"]
+        case .portuguese: ["eu", "nós", "tu", "você", "vocês", "ele", "ela", "eles", "elas"]
+        case .danish: ["jeg", "vi", "du", "i", "han", "hun", "den", "det", "de", "man"]
+        case .dutch: ["ik", "wij", "we", "jij", "je", "u", "hij", "zij", "ze", "het", "men", "jullie"]
         }
     }
 

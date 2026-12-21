@@ -31,10 +31,15 @@ public enum CleanupGuard {
         if Double(newWords) > allowed {
             return .reject("new words")
         }
-        if asked == .indirect,
-           newWordCount(afterIndirectQuestion(original, cleaned: cleaned, rules: rules), known: inputSet,
-                        digitsAllowed: spokeNumbers) > 0 {
-            return .reject("question answered")
+        if asked == .indirect {
+            let tokens = clauseTokens(cleaned)
+            // Near words count here only where they stand in for a word: "yes" is near "is".
+            let new = newWordIndices(tokens.map(\.word), known: inputSet, digitsAllowed: spokeNumbers,
+                                     repaired: repaired)
+            if answersIndirectQuestion(original, tokens: tokens, newWords: new, input: input, grammar: grammar,
+                                       rules: rules) {
+                return .reject("question answered")
+            }
         }
         // An added "not" flips the meaning, so it never counts as an allowed new word; a dropped
         // one flips it just as much. A negation said twice ("I don't, I don't think", "I don't
@@ -44,8 +49,9 @@ public enum CleanupGuard {
         if outputNegations > negationCount(input, rules: rules) {
             return .reject("negation added")
         }
-        let abandoned = abandonedNegations(original, output: Set(output), rules: rules)
-        if outputNegations < requiredNegations(input, rules: rules, abandoned: abandoned) {
+        let inputTokens = clauseTokens(original).filter { !rules.fillerSounds.contains($0.word) }
+        let abandoned = abandonedNegations(inputTokens, output: Set(output), rules: rules)
+        if outputNegations < requiredNegations(inputTokens, rules: rules, abandoned: abandoned) {
             return .reject("negation dropped")
         }
         // A spoken question must stay a question; a statement in its place is an answer.
@@ -135,20 +141,43 @@ public enum CleanupGuard {
     /// How many words after an asking phrase its question word may come ("tell me please what").
     static let indirectQuestionReach = 3
 
-    /// The cleaned text's words after the clause that holds the indirect question's word: where
-    /// an answer goes ("Tell me what the capital is: Paris."). Empty if the word is gone.
-    static func afterIndirectQuestion(_ original: String, cleaned: String, rules: LanguageRules) -> [String] {
+    /// Whether the cleaned text answers an indirect question: a new word from the question's word
+    /// on (from the start if the word is gone) that is neither put into a clause between two words
+    /// said next to each other or one apart ("…if the shop is really open", "I bought extra milk"
+    /// for "I buyed extra milk") nor, with grammar, a fix of the word said after the one before it
+    /// ("…if he goes" for "if he go"). An answer goes at the clause's end ("Tell me what the
+    /// capital is Paris") or after a break ("…is open, yes it is").
+    static func answersIndirectQuestion(_ original: String, tokens: [Token], newWords: [Int], input: [String],
+                                        grammar: Bool, rules: LanguageRules) -> Bool {
         let asked = Set(indirectQuestion(original, rules: rules))
-        let tokens = clauseTokens(cleaned)
-        guard let index = tokens.firstIndex(where: { asked.contains($0.word) }),
-              let end = tokens[index...].firstIndex(where: \.breakAfter) else { return [] }
-        return tokens[(end + 1)...].map(\.word)
+        let start = tokens.firstIndex { asked.contains($0.word) } ?? 0
+        let new = Set(newWords)
+        return newWords.contains { index in
+            guard index >= start else { return false }
+            let before = index - 1, after = index + 1
+            guard before >= 0, !tokens[before].breakAfter, !new.contains(before) else { return true }
+            let left = tokens[before].word
+            let saidAfterLeft = input.indices.filter { input[$0] == left }.map { $0 + 1 }
+            if grammar, saidAfterLeft.contains(where: { input.indices.contains($0) && isNear(input[$0], tokens[index].word) }) {
+                return false
+            }
+            guard after < tokens.count, !tokens[index].breakAfter, !new.contains(after) else { return true }
+            let right = tokens[after].word
+            return !saidAfterLeft.contains { input[$0..<min(input.count, $0 + 2)].contains(right) }
+        }
     }
 
-    /// The text's words, each marked if a clause ends after it: at a comma, a dash, a colon or a
-    /// sentence's end.
-    static func clauseTokens(_ text: String) -> [(word: String, breakAfter: Bool)] {
-        var tokens: [(word: String, breakAfter: Bool)] = []
+    struct Token: Equatable {
+        var word: String
+        /// A clause ends after the word: at a comma, a dash, a colon or a sentence's end.
+        var breakAfter = false
+        /// A sentence ends after the word: ".", "?", "!", ";", ":", "…" or a new line.
+        var sentenceEnd = false
+    }
+
+    /// The text's words, each marked if a clause or a sentence ends after it.
+    static func clauseTokens(_ text: String) -> [Token] {
+        var tokens: [Token] = []
         var word = String.UnicodeScalarView()
         var afterSpace = true
         for scalar in text.lowercased().unicodeScalars {
@@ -158,30 +187,40 @@ public enum CleanupGuard {
                 continue
             }
             if !word.isEmpty {
-                tokens.append((String(word), false))
+                tokens.append(Token(word: String(word)))
                 word.removeAll()
             }
             // A hyphen breaks only after a space ("I don't - I think"), not in "T-shirt".
             if !tokens.isEmpty, clauseBreaks.contains(scalar) || (scalar == "-" && afterSpace) {
                 tokens[tokens.count - 1].breakAfter = true
+                if sentenceBreaks.contains(scalar) { tokens[tokens.count - 1].sentenceEnd = true }
             }
             afterSpace = CharacterSet.whitespacesAndNewlines.contains(scalar)
         }
-        if !word.isEmpty { tokens.append((String(word), false)) }
+        if !word.isEmpty { tokens.append(Token(word: String(word))) }
         return tokens
     }
 
     static let clauseBreaks = CharacterSet(charactersIn: ",;:.!?…—–\n")
+    static let sentenceBreaks = CharacterSet(charactersIn: ";:.!?…\n")
 
-    /// Each sentence's question word, if it starts one after fillers and lead-ins ("so is…");
-    /// with `clauses`, each comma-separated clause's too.
+    /// Each sentence's question word, if it starts one after fillers and lead-ins ("so is…"),
+    /// contracted or not ("don't" is "do", "isn't" is "is"); with `clauses`, each clause's too,
+    /// after a comma or a dash.
     static func openers(_ text: String, rules: LanguageRules, clauses: Bool = false) -> [String] {
         let questionWords = rules.questionWords.union(rules.ambiguousQuestionWords)
-        return sentences(text, rules: rules, separators: clauses ? ".!?;:\n," : ".!?;:\n").compactMap { sentence in
+        return sentences(text, rules: rules, separators: clauses ? ".!?;:\n,—–" : ".!?;:\n").compactMap { sentence in
             sentence.first { !rules.softFillers.contains($0) && !rules.leadIns.contains($0) }
+                .map { contractedOpeners[$0] ?? $0 }
                 .flatMap { questionWords.contains($0) ? $0 : nil }
         }
     }
+
+    /// English contractions' stems ("don't" → "don", "t") as the question word they contract.
+    static let contractedOpeners: [String: String] = [
+        "don": "do", "dont": "do", "doesn": "does", "doesnt": "does", "isn": "is", "isnt": "is",
+        "aren": "are", "arent": "are", "couldn": "could", "couldnt": "could", "cannot": "can", "cant": "can",
+    ]
 
     /// The text's sentences as words, without filler sounds.
     static func sentences(_ text: String, rules: LanguageRules, separators: String = ".!?;:\n") -> [[String]] {
@@ -215,17 +254,22 @@ public enum CleanupGuard {
         "shouldn", "wouldn", "couldn", "mustn", "mightn", "needn", "shan", "ain",
     ]
 
-    /// How many negations a faithful rewrite keeps: one per negated word ("don't know" said twice
-    /// is one), leaving out a stutter ("I don't, I don't think") and a negation taken back by a
-    /// correction right after it that says its word again ("I can't, I mean I can come"). One
-    /// whose word isn't said again stays ("I don't want to go, I mean it"). Neither do negations
-    /// in an `abandoned` false start (see `abandonedNegations`), up to its count.
-    static func requiredNegations(_ input: [String], rules: LanguageRules, abandoned: [String: Int] = [:]) -> Int {
-        let words = withoutRepeats(input)
+    /// How many negations a faithful rewrite keeps: one per negation, from its negated word to
+    /// its clause's end ("is not a bug", "is not a feature"), a phrase said again word for word
+    /// ("I don't know, I really don't know") once. Left out: a stutter ("I don't, I don't
+    /// think"), a bare "no" between commas that corrects ("Tuesday, no, Wednesday"), and a
+    /// negation taken back by a correction right after it that says its word again ("I can't, I
+    /// mean I can come"); one whose word isn't said again stays ("I don't want to go, I mean
+    /// it"). Neither do negations in an `abandoned` false start (see `abandonedNegations`), up to
+    /// its count.
+    static func requiredNegations(_ input: [Token], rules: LanguageRules, abandoned: [String: Int] = [:]) -> Int {
+        let tokens = withoutRepeats(input)
+        let words = tokens.map(\.word)
         let corrections = correctionMarkerStarts(words, rules: rules)
         var abandoned = abandoned
-        var negated = Set<String>()
-        for index in negationIndices(words, rules: rules) {
+        var negated = Set<[String]>()
+        var count = 0
+        for index in negationIndices(words, rules: rules) where !isBareCorrection(tokens, at: index) {
             let word = words[index]
             let attached = attachedWord(words, at: index, rules: rules)
             if let left = abandoned[word + " " + attached], left > 0 {
@@ -237,34 +281,52 @@ public enum CleanupGuard {
                     && words[(start + length)..<min(words.count, start + length + correctionReach)].contains(attached)
             }
             guard !retracted else { continue }
-            // "don't know": the stem and the word after it.
-            let next = word == "t" && words.indices.contains(index + 1) ? " " + words[index + 1] : ""
-            negated.insert(word + " " + attached + next)
+            let start = max(0, min(index, attachedIndex(words, at: index, rules: rules)))
+            let end = tokens[index...].firstIndex(where: \.breakAfter) ?? tokens.count - 1
+            if negated.insert(Array(words[start...end])).inserted { count += 1 }
         }
-        return negated.count
+        return count
     }
 
-    /// The word a negation negates: before "not"/"inte"/"nicht" and a contraction's "t"
+    /// A negation that is a clause of its own between commas or dashes, with more after it: a
+    /// correction ("Tuesday, no, Wednesday"), not an answer after a question ("tea? No, thanks").
+    static func isBareCorrection(_ tokens: [Token], at index: Int) -> Bool {
+        index > 0 && index + 1 < tokens.count
+            && tokens[index - 1].breakAfter && !tokens[index - 1].sentenceEnd
+            && tokens[index].breakAfter && !tokens[index].sentenceEnd
+    }
+
+    /// Where the word a negation negates is: before "not"/"inte"/"nicht" and a contraction's "t"
     /// ("can't"), after "never"/"no"/"non".
+    static func attachedIndex(_ words: [String], at index: Int, rules: LanguageRules) -> Int {
+        rules.postverbalNegations.contains(words[index]) || words[index] == "t" ? index - 1 : index + 1
+    }
+
     static func attachedWord(_ words: [String], at index: Int, rules: LanguageRules) -> String {
-        let before = rules.postverbalNegations.contains(words[index]) || words[index] == "t"
-        let attachedIndex = before ? index - 1 : index + 1
+        let attachedIndex = attachedIndex(words, at: index, rules: rules)
         return words.indices.contains(attachedIndex) ? words[attachedIndex] : ""
     }
 
-    /// Negations in false starts: the clause breaks off within a word of the negation and more
-    /// follows ("I don't, I think…", "jag vill inte, jag tror…"), and the rewrite drops both what
-    /// it negated and the words up to the break, so the clause is gone, not flipped ("That is not
-    /// true, I promise" keeps "is"). Counted by negation and negated word.
-    static func abandonedNegations(_ original: String, output: Set<String>, rules: LanguageRules) -> [String: Int] {
-        let tokens = clauseTokens(original).filter { !rules.fillerSounds.contains($0.word) }
+    /// Negations in false starts: the clause breaks off within a word of the negation, the
+    /// rewrite drops both what it negated and the words up to the break, and a new clause follows
+    /// ("I don't, I think…", "jag vill inte, jag tror…"), so the clause is gone, not flipped
+    /// ("That is not true, I promise" keeps "is"). The new clause starts with a subject, or in a
+    /// language that leaves the subject out, after the negated verb ("no quiero, creo…"); one
+    /// that is only a short aside ("I do not, honestly, want to go", "I don't, I think, want…")
+    /// goes on with the negated clause. Counted by negation and negated word.
+    static func abandonedNegations(_ tokens: [Token], output: Set<String>, rules: LanguageRules) -> [String: Int] {
         let words = tokens.map(\.word)
         var abandoned: [String: Int] = [:]
         for index in negationIndices(words, rules: rules) {
             let reach = index...min(index + abandonedReach, tokens.count - 1)
             guard let end = reach.first(where: { tokens[$0].breakAfter }), end + 1 < tokens.count else { continue }
-            let attached = attachedWord(words, at: index, rules: rules)
+            let attachedIndex = attachedIndex(words, at: index, rules: rules)
+            let attached = words.indices.contains(attachedIndex) ? words[attachedIndex] : ""
             guard ([attached] + words[(index + 1)..<(end + 1)]).allSatisfy({ !output.contains($0) }) else { continue }
+            let verbSaid = attachedIndex > index && attachedIndex <= end
+            guard rules.subjectPronouns.contains(words[end + 1]) || verbSaid else { continue }
+            let aside = (end + 1)..<min(end + 1 + asideLength, tokens.count - 1)
+            guard !aside.contains(where: { tokens[$0].breakAfter }) else { continue }
             abandoned[words[index] + " " + attached, default: 0] += 1
         }
         return abandoned
@@ -272,6 +334,8 @@ public enum CleanupGuard {
 
     /// How many words after a negation its abandoned clause may break off ("I don't know, I…").
     static let abandonedReach = 1
+    /// The most words an aside between two breaks has ("honestly", "you know", "to be honest").
+    static let asideLength = 3
 
     /// Where each correction ("I mean", "jag menar") starts, and its length in words.
     static func correctionMarkerStarts(_ words: [String], rules: LanguageRules) -> [(start: Int, length: Int)] {
@@ -289,13 +353,13 @@ public enum CleanupGuard {
     static let correctionReach = 5
 
     /// The words with stutters removed: a run said twice in a row ("i don t i don t") once.
-    static func withoutRepeats(_ words: [String]) -> [String] {
+    static func withoutRepeats(_ words: [Token]) -> [Token] {
         var words = words
         var index = 0
         while index < words.count {
             let repeated = (1...4).first { length in
                 index + 2 * length <= words.count
-                    && words[index..<index + length] == words[index + length..<index + 2 * length]
+                    && words[index..<index + length].map(\.word) == words[index + length..<index + 2 * length].map(\.word)
             }
             if let repeated {
                 words.removeSubrange(index..<index + repeated)
@@ -352,7 +416,13 @@ public enum CleanupGuard {
     /// ("two thirty" → "2:30"). Digits out of nowhere are how answers look ("3:15 pm").
     static func newWordCount(_ output: [String], known: Set<String>, digitsAllowed: Bool,
                              nearWords: [String] = [], repaired: Set<String> = []) -> Int {
-        var count = 0
+        newWordIndices(output, known: known, digitsAllowed: digitsAllowed, nearWords: nearWords, repaired: repaired).count
+    }
+
+    /// Where `newWordCount`'s new words are.
+    static func newWordIndices(_ output: [String], known: Set<String>, digitsAllowed: Bool,
+                               nearWords: [String] = [], repaired: Set<String> = []) -> [Int] {
+        var new: [Int] = []
         // Repairs stand in for misheard words, one for each; more would be added content.
         var allowance = repaired.count
         var index = 0
@@ -367,11 +437,11 @@ public enum CleanupGuard {
             } else if index + 1 < output.count, known.contains(word + output[index + 1]) {
                 index += 2
             } else {
-                count += 1
+                new.append(index)
                 index += 1
             }
         }
-        return count
+        return new
     }
 
     /// "5", "30", and ordinal digits like "5th", "1st", "3rd".
