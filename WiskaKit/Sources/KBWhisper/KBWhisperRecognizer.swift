@@ -111,6 +111,7 @@ extension KBWhisperRecognizer: UpdatableModelStore {
     public var downloadFailed: Bool {
         if case .failed = store.status { true } else { false }
     }
+    public var failedDownloads: Int { store.failedDownloads }
     public var installedRevision: String? { store.installedRevision }
     public var installedAt: Date? { store.installedAt }
     public var installedComponents: Set<String> { store.installedComponents }

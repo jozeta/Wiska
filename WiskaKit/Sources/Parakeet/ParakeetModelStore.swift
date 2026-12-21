@@ -47,6 +47,8 @@ public final class ParakeetModelStore {
     }
 
     public private(set) var status: Status
+    /// How many downloads have failed (for update checks; cancelled ones don't count).
+    public private(set) var failedDownloads = 0
     public let directory: URL
     @ObservationIgnored private let downloader: any ModelDownloader
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -125,6 +127,7 @@ public final class ParakeetModelStore {
                 } else {
                     Self.log.error("\(self?.name ?? "model", privacy: .public) download failed: \(Log.summary(error), privacy: .public)")
                     self?.status = .failed(error.localizedDescription)
+                    self?.failedDownloads += 1
                 }
             }
         }

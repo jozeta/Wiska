@@ -36,6 +36,8 @@ public final class KBWhisperModelStore {
     }
 
     public private(set) var status: Status
+    /// How many downloads have failed (for update checks; cancelled ones don't count).
+    public private(set) var failedDownloads = 0
     public let directory: URL
     @ObservationIgnored private let downloader: any FileDownloader
     @ObservationIgnored private let freeSpace: @MainActor () -> Int64?
@@ -86,6 +88,7 @@ public final class KBWhisperModelStore {
         }
         if let free = freeSpace(), free < Self.requiredFreeBytes {
             status = .failed("Needs about 2 GB free")
+            failedDownloads += 1
             return
         }
         status = .downloading(0)
@@ -131,6 +134,7 @@ public final class KBWhisperModelStore {
                 } else {
                     Self.log.error("kb-whisper download failed: \(String(describing: error), privacy: .public)")
                     self?.status = .failed("Download failed — try again")
+                    self?.failedDownloads += 1
                 }
             }
         }

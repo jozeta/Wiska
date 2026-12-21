@@ -8,6 +8,8 @@ public protocol UpdatableModelStore: AnyObject {
     var isDownloading: Bool { get }
     /// The last download failed (the card offers "Try again"); false after a cancel.
     var downloadFailed: Bool { get }
+    /// How many downloads have failed so far (not cancelled ones).
+    var failedDownloads: Int { get }
     /// The installed files' fingerprint (or an older repo sha); nil when not recorded.
     var installedRevision: String? { get }
     /// When the installed model finished downloading.
@@ -57,8 +59,9 @@ public final class ModelUpdateChecker {
     /// Whether the model was in use when its update started: a failed download may have put the
     /// user's choice back meanwhile (Gemma → Apple), and the finished update restores it.
     @ObservationIgnored private var wasInUse = false
-    /// The update's download failed (and "Try again" finishes it).
-    @ObservationIgnored private var failedDuringUpdate = false
+    /// The store's failure count when the update started: more since means it failed (and
+    /// "Try again" finishes it), also if the retry began before the watcher looked.
+    @ObservationIgnored private var failuresBefore = 0
     @ObservationIgnored private let inUse: @MainActor () -> Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
@@ -143,7 +146,7 @@ public final class ModelUpdateChecker {
         defer { isUpdating = false }
         // A failure may have put the choice back (Gemma → Apple): then the choice from the start
         // counts. Otherwise the choice now does: the user may have changed it during the download.
-        let inUse = failedDuringUpdate ? wasInUse : inUse()
+        let inUse = store.failedDownloads > failuresBefore ? wasInUse : inUse()
         return DownloadedModelAction.after(update: isUpdating, inUse: isUpdating && inUse)
     }
 
@@ -157,7 +160,7 @@ public final class ModelUpdateChecker {
     public func downloadUpdate() {
         guard case .updateAvailable = state else { return }
         wasInUse = inUse()
-        failedDuringUpdate = false
+        failuresBefore = store.failedDownloads
         store.remove()
         isUpdating = true
         store.startDownload()
@@ -168,7 +171,7 @@ public final class ModelUpdateChecker {
             // Failed: still replacing, until "Try again" completes (`downloadCompleted`). Cancelled:
             // the card offers a plain "Download", which is a first install.
             guard store.isInstalled else {
-                if store.downloadFailed { failedDuringUpdate = true } else { isUpdating = false }
+                if !store.downloadFailed { isUpdating = false }
                 return
             }
             isUpdating = false

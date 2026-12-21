@@ -24,6 +24,8 @@ public final class GemmaModelStore {
     }
 
     public private(set) var status: Status
+    /// How many downloads have failed (for update checks; cancelled ones don't count).
+    public private(set) var failedDownloads = 0
     public let directory: URL
     @ObservationIgnored private let downloader: any RepoDownloader
     @ObservationIgnored private let freeSpace: @MainActor () -> Int64?
@@ -69,6 +71,7 @@ public final class GemmaModelStore {
         }
         if let free = freeSpace(), free < Self.requiredFreeBytes {
             status = .failed("Needs about 6 GB free")
+            failedDownloads += 1
             onDownloadEnded?()
             return
         }
@@ -106,6 +109,7 @@ public final class GemmaModelStore {
                 } else {
                     Self.log.error("gemma download failed: \(String(describing: error), privacy: .public)")
                     self?.status = .failed("Download failed — try again")
+                    self?.failedDownloads += 1
                 }
                 self?.onDownloadEnded?()
             }

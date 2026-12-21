@@ -262,6 +262,30 @@ struct ModelUpdateCheckerTests {
         #expect(seen.value == [.load])
     }
 
+    /// "Try again" pressed before the update's watcher noticed the failure: the failure still counts.
+    @Test func aRetryRightAfterTheFailureStillUsesTheModelAgain() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let inUse = Box(true)
+        let checker = checker(store, inUse: inUse)
+        let seen = Box<[DownloadedModelAction]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.downloadCompleted()) }
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(1)) }
+        inUse.value = false   // the failure switched back to Apple
+        downloader.fail = false
+        downloader.delay = .milliseconds(400)   // the watcher keeps seeing a download
+        store.download()                         // at once, before its next look
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.load])
+    }
+
     /// The user changed the choice while the update downloaded: the finished update keeps it.
     @Test func aChoiceChangedDuringTheUpdateIsKept() async throws {
         let downloader = FakeDownloader(installed: true)
