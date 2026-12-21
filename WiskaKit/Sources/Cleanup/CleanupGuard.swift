@@ -30,14 +30,20 @@ public enum CleanupGuard {
         if Double(newWords) > allowed {
             return .reject("new words")
         }
-        // An added "not" flips the meaning, so it never counts as an allowed new word.
-        let negations = { (words: [String]) in words.filter(rules.negationWords.contains).count }
-        if negations(output) > negations(input) {
+        // An added "not" flips the meaning, so it never counts as an allowed new word; a dropped
+        // one flips it just as much. A stuttered negation ("I don't, I don't think") may go.
+        let outputNegations = negationCount(output, rules: rules)
+        if outputNegations > negationCount(input, rules: rules) {
             return .reject("negation added")
         }
+        if outputNegations < negationCount(withoutRepeats(input), rules: rules) {
+            return .reject("negation dropped")
+        }
         // A spoken question must stay a question; a statement in its place is an answer.
-        if asked == .clear, !cleaned.contains("?") {
-            return .reject("question answered")
+        if !cleaned.contains("?"), asked != .none {
+            if asked == .clear || turnedIntoStatement(original, cleaned: cleaned, rules: rules) {
+                return .reject("question answered")
+            }
         }
 
         let required = requiredWords(input, rules: rules)
@@ -61,25 +67,91 @@ public enum CleanupGuard {
     enum Question { case none, ambiguous, clear }
 
     /// Whether the dictation asks something. `clear` (the output must keep a "?"): the recogniser
-    /// wrote "?", or the dictation starts with a question word. `ambiguous` (no new words, but no
-    /// "?" needed): a question word after fillers or a lead-in ("so what is…", "okay, vad är…")
-    /// or starting a later sentence, which may well be a statement ("…. When you arrive, call
-    /// me."), and "do", "can" and the like, which start statements too ("do the dishes").
+    /// wrote "?", or the dictation starts with a question word. `ambiguous` (no new words, and a
+    /// rewrite without "?" must keep the question's shape): a question word after fillers or a
+    /// lead-in ("so what is…", "okay, vad är…") or starting a later sentence, which may well be a
+    /// statement ("…. When you arrive, call me."); "do", "can" and the like, which start
+    /// statements too ("do the dishes"); and a question word anywhere ("tell me what…").
     static func question(_ original: String, rules: LanguageRules) -> Question {
         if original.contains("?") { return .clear }
-        var found = Question.none
-        for (index, sentence) in original.split(whereSeparator: { ".!;\n".contains($0) }).enumerated() {
-            // Filler sounds ("um", "eh") don't count: "um is it raining" starts with its question.
-            for (position, word) in words(String(sentence)).filter({ !rules.fillerSounds.contains($0) }).enumerated() {
-                if rules.questionWords.contains(word) {
-                    if index == 0 && position == 0 { return .clear }
-                    found = .ambiguous
-                }
-                if rules.ambiguousQuestionWords.contains(word) { found = .ambiguous }
-                guard rules.softFillers.contains(word) || rules.leadIns.contains(word) else { break }
+        // Filler sounds ("um", "eh") don't count: "um is it raining" starts with its question.
+        if let first = sentences(original, rules: rules).first?.first, rules.questionWords.contains(first) {
+            return .clear
+        }
+        if !openers(original, rules: rules).isEmpty
+            || words(original).contains(where: rules.indirectQuestionWords.contains) {
+            return .ambiguous
+        }
+        return .none
+    }
+
+    /// A question rewritten as a statement without "?": a sentence's question word ("can you…",
+    /// "so is it…", "zijn de…") no longer starts a sentence ("It is open."), or a word that asks
+    /// wherever it stands ("tell me what…", "whether") is gone. Keeping the question's word order
+    /// without "?" ("So is it open.") is a punctuation miss, not an answer.
+    static func turnedIntoStatement(_ original: String, cleaned: String, rules: LanguageRules) -> Bool {
+        var kept = openers(cleaned, rules: rules)
+        for opener in openers(original, rules: rules) {
+            guard let index = kept.firstIndex(of: opener) else { return true }
+            kept.remove(at: index)
+        }
+        let output = Set(words(cleaned))
+        return words(original).contains { rules.indirectQuestionWords.contains($0) && !output.contains($0) }
+    }
+
+    /// Each sentence's question word, if it starts one after fillers and lead-ins ("so is…").
+    static func openers(_ text: String, rules: LanguageRules) -> [String] {
+        let questionWords = rules.questionWords.union(rules.ambiguousQuestionWords)
+        return sentences(text, rules: rules).compactMap { sentence in
+            sentence.first { !rules.softFillers.contains($0) && !rules.leadIns.contains($0) }
+                .flatMap { questionWords.contains($0) ? $0 : nil }
+        }
+    }
+
+    /// The text's sentences as words, without filler sounds.
+    static func sentences(_ text: String, rules: LanguageRules) -> [[String]] {
+        text.split(whereSeparator: { ".!?;:\n".contains($0) })
+            .map { words(String($0)).filter { !rules.fillerSounds.contains($0) } }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Negations, leaving out a self-correction's "no" ("no wait") and the "t" of "T-shirt":
+    /// "t" negates only after a contraction's stem ("can't", "don't").
+    static func negationCount(_ words: [String], rules: LanguageRules) -> Int {
+        var skipped = Set<Int>()
+        for phrase in rules.selfCorrections where phrase.count <= words.count {
+            for start in 0...(words.count - phrase.count) where Array(words[start..<start + phrase.count]) == phrase {
+                skipped.insert(start)
             }
         }
-        return found
+        return words.indices.filter { index in
+            let word = words[index]
+            guard rules.negationWords.contains(word), !skipped.contains(index) else { return false }
+            return word != "t" || (index > 0 && contractionStems.contains(words[index - 1]))
+        }.count
+    }
+
+    static let contractionStems: Set<String> = [
+        "can", "don", "won", "isn", "aren", "wasn", "weren", "didn", "doesn", "hasn", "haven", "hadn",
+        "shouldn", "wouldn", "couldn", "mustn", "mightn", "needn", "shan", "ain",
+    ]
+
+    /// The words with stutters removed: a run said twice in a row ("i don t i don t") once.
+    static func withoutRepeats(_ words: [String]) -> [String] {
+        var words = words
+        var index = 0
+        while index < words.count {
+            let repeated = (1...4).first { length in
+                index + 2 * length <= words.count
+                    && words[index..<index + length] == words[index + length..<index + 2 * length]
+            }
+            if let repeated {
+                words.removeSubrange(index..<index + repeated)
+            } else {
+                index += 1
+            }
+        }
+        return words
     }
 
     /// Words a grammar fix turns into each other: "a"/"an", "has"/"have", "buyed"/"bought".

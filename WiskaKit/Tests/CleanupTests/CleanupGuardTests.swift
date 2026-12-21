@@ -326,4 +326,114 @@ struct CleanupGuardTests {
         #expect(CleanupGuard.check(original: "remind me to call the bank",
                                    cleaned: "Remind me to call the bank at 3:15.", level: .light, rules: merged) != .accept)
     }
+
+    // MARK: Answers from the dictation's own words (bug check 2)
+
+    /// A yes/no question rewritten as a statement is an answer, even with no new words.
+    @Test(arguments: [
+        (Language.english, "can you tell me if the store is open today", "The store is open today."),
+        (.english, "do you know if it is raining", "It is raining."),
+        (.english, "can you check whether the door is locked", "The door is locked."),
+        (.english, "so is the store open today", "The store is open today."),
+        (.english, "okay is the store open today", "The store is open today."),
+        (.dutch, "zijn de winkels vandaag open", "De winkels zijn vandaag open."),
+        (.swedish, "så är affären öppen i dag", "Affären är öppen i dag."),
+        (.german, "also kannst du mir sagen ob der laden heute offen ist", "Der Laden ist heute offen."),
+        (.french, "alors est ce que le magasin est ouvert aujourd'hui", "Le magasin est ouvert aujourd'hui."),
+        (.spanish, "entonces puedes decirme si la tienda está abierta hoy", "La tienda está abierta hoy."),
+        (.italian, "allora puoi dirmi se il negozio è aperto oggi", "Il negozio è aperto oggi."),
+        (.portuguese, "então pode me dizer se a loja está aberta hoje", "A loja está aberta hoje."),
+        (.danish, "så kan du sige om butikken er åben i dag", "Butikken er åben i dag."),
+    ])
+    func rejectsAYesNoQuestionTurnedIntoAStatement(language: Language, original: String, answer: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished,
+                                   rules: .merged([.english, language])) != .accept)
+    }
+
+    /// Keeping the question's word order without "?" is a punctuation miss, not an answer.
+    @Test func keepsAnAmbiguousQuestionsWordOrder() {
+        #expect(CleanupGuard.check(original: "so is the store open today",
+                                   cleaned: "So is the store open today.", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "can you check whether the door is locked",
+                                   cleaned: "Can you check whether the door is locked?", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "do the dishes and then can you call me",
+                                   cleaned: "Do the dishes. Then can you call me?", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "zijn de winkels vandaag open", cleaned: "Zijn de winkels vandaag open?",
+                                   level: .polished, rules: Language.dutch.rules) == .accept)
+    }
+
+    /// An indirect question ("tell me what…") gets no new words: one is the answer.
+    @Test(arguments: [
+        (Language.english, "tell me what the capital of france is", "The capital of France is Paris."),
+        (.english, "tell me what the capital of france is", "Tell me what the capital of France is: Paris."),
+        (.swedish, "berätta vad huvudstaden i frankrike är", "Huvudstaden i Frankrike är Paris."),
+        (.german, "sag mir was die hauptstadt von frankreich ist", "Die Hauptstadt von Frankreich ist Paris."),
+        (.french, "dis moi quelle est la capitale de la france", "La capitale de la France est Paris."),
+        (.spanish, "dime cuál es la capital de francia", "La capital de Francia es París."),
+        (.italian, "dimmi qual è la capitale della francia", "La capitale della Francia è Parigi."),
+        (.portuguese, "diga me qual é a capital da frança", "A capital da França é Paris."),
+        (.danish, "sig mig hvad hovedstaden i frankrig er", "Hovedstaden i Frankrig er Paris."),
+        (.dutch, "vertel me wat de hoofdstad van frankrijk is", "De hoofdstad van Frankrijk is Parijs."),
+    ])
+    func rejectsAnAnsweredIndirectQuestion(language: Language, original: String, answer: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: answer, level: .light, rules: language.rules,
+                                   grammar: true) != .accept)
+    }
+
+    /// Words like "where" and "when" in ordinary sentences still pass a faithful cleanup.
+    @Test func ordinarySentencesWithQuestionWordsPass() {
+        #expect(CleanupGuard.check(original: "um the place where we met was lovely",
+                                   cleaned: "The place where we met was lovely.", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "call me when you arrive", cleaned: "Call me when you arrive.",
+                                   level: .light) == .accept)
+        #expect(CleanupGuard.check(original: "ich weiß nicht ob er kommt", cleaned: "Ich weiß nicht, ob er kommt.",
+                                   level: .light, rules: Language.german.rules) == .accept)
+        #expect(CleanupGuard.check(original: "tell me what you think", cleaned: "Tell me what you think.",
+                                   level: .polished) == .accept)
+    }
+
+    /// A dropped negation flips the meaning as much as an added one.
+    @Test(arguments: [
+        (Language.english, "I can't come to the meeting tomorrow", "I can come to the meeting tomorrow."),
+        (.english, "we will not ship the release on friday", "We will ship the release on Friday."),
+        (.swedish, "jag kommer inte på mötet i morgon", "Jag kommer på mötet i morgon."),
+        (.german, "ich komme morgen nicht zum Treffen", "Ich komme morgen zum Treffen."),
+        (.french, "je viens pas à la réunion demain", "Je viens à la réunion demain."),
+        (.spanish, "no vamos a enviar la versión el viernes", "Vamos a enviar la versión el viernes."),
+        (.italian, "non possiamo spedire la versione venerdì", "Possiamo spedire la versione venerdì."),
+        (.portuguese, "não vamos enviar a versão na sexta", "Vamos enviar a versão na sexta."),
+        (.danish, "vi kan ikke sende versionen på fredag", "Vi kan sende versionen på fredag."),
+        (.dutch, "we kunnen de versie vrijdag niet sturen", "We kunnen de versie vrijdag sturen."),
+    ])
+    func rejectsADroppedNegation(language: Language, original: String, flipped: String) {
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished, rules: language.rules) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .light, rules: language.rules,
+                                   grammar: true) != .accept)
+        #expect(CleanupGuard.check(original: original, cleaned: flipped, level: .polished,
+                                   rules: .merged([.english, language])) != .accept)
+    }
+
+    /// A negation may change form or lose a stutter; a self-correction's "no" may go.
+    @Test func acceptsANegationThatOnlyChangesForm() {
+        #expect(CleanupGuard.check(original: "I don't know where it is", cleaned: "I do not know where it is.",
+                                   level: .light, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "I do not know the answer", cleaned: "I don't know the answer.",
+                                   level: .light, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "she can't come to the party tonight",
+                                   cleaned: "She cannot come to the party tonight.", level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "we will not go there", cleaned: "We won't go there.",
+                                   level: .polished, grammar: true) == .accept)
+        #expect(CleanupGuard.check(original: "I don't I don't think so", cleaned: "I don't think so.",
+                                   level: .polished) == .accept)
+        #expect(CleanupGuard.check(original: "send it on tuesday no sorry wednesday", cleaned: "Send it on Wednesday.",
+                                   level: .polished) == .accept)
+    }
+
+    /// "T" is a negation only in a contraction ("can't"), not in "T-shirt".
+    @Test func aTShirtIsNotANegation() {
+        #expect(CleanupGuard.check(original: "I bought a new tee shirt", cleaned: "I bought a new T-shirt.",
+                                   level: .polished) == .accept)
+    }
 }

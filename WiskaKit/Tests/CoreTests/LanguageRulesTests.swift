@@ -87,4 +87,21 @@ struct LanguageRulesTests {
         #expect(!Language.dutch.rules.questionWords.contains("zijn"))
         #expect(Language.english.rules.ambiguousQuestionWords.isSuperset(of: ["do", "can"]))
     }
+
+    /// Every language can tell an indirect question ("tell me what…", "whether").
+    @Test(arguments: Language.allCases)
+    func everyLanguageHasIndirectQuestionWords(language: Language) {
+        #expect(!language.rules.indirectQuestionWords.isEmpty)
+        #expect(LanguageRules.merged([.english, language]).indirectQuestionWords
+            .isSuperset(of: language.rules.indirectQuestionWords))
+    }
+
+    @Test func selfCorrectionsStartWithANegation() {
+        for language in Language.allCases {
+            for phrase in language.rules.selfCorrections {
+                #expect(language.rules.negationWords.contains(phrase[0]), "\(phrase) in \(language)")
+            }
+        }
+        #expect(LanguageRules.default.selfCorrections.contains(["no", "wait"]))
+    }
 }
