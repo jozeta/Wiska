@@ -49,6 +49,8 @@ public final class ParakeetModelStore {
     public private(set) var status: Status
     /// How many downloads have failed (for update checks; cancelled ones don't count).
     public private(set) var failedDownloads = 0
+    /// How many downloads have been cancelled (for update checks).
+    public private(set) var cancelledDownloads = 0
     public let directory: URL
     @ObservationIgnored private let downloader: any ModelDownloader
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -124,6 +126,7 @@ public final class ParakeetModelStore {
                 try? FileManager.default.removeItem(at: directory)
                 if Task.isCancelled || error is CancellationError {
                     self?.status = .notDownloaded
+                    self?.cancelledDownloads += 1
                 } else {
                     Self.log.error("\(self?.name ?? "model", privacy: .public) download failed: \(Log.summary(error), privacy: .public)")
                     self?.status = .failed(error.localizedDescription)

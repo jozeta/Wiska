@@ -26,6 +26,8 @@ public final class GemmaModelStore {
     public private(set) var status: Status
     /// How many downloads have failed (for update checks; cancelled ones don't count).
     public private(set) var failedDownloads = 0
+    /// How many downloads have been cancelled (for update checks).
+    public private(set) var cancelledDownloads = 0
     public let directory: URL
     @ObservationIgnored private let downloader: any RepoDownloader
     @ObservationIgnored private let freeSpace: @MainActor () -> Int64?
@@ -106,6 +108,7 @@ public final class GemmaModelStore {
                 try? FileManager.default.removeItem(at: directory)
                 if Task.isCancelled || error is CancellationError {
                     self?.status = .notDownloaded
+                    self?.cancelledDownloads += 1
                 } else {
                     Self.log.error("gemma download failed: \(String(describing: error), privacy: .public)")
                     self?.status = .failed("Download failed — try again")

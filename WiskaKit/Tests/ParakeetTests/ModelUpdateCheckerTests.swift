@@ -286,6 +286,34 @@ struct ModelUpdateCheckerTests {
         #expect(seen.value == [.load])
     }
 
+    /// Update failed, Try again cancelled: the card offers a plain Download, a first install.
+    @Test func aCancelledRetryEndsTheReplacement() async throws {
+        let downloader = FakeDownloader(installed: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Encoder.mlmodelc"),
+                                                withIntermediateDirectories: true)
+        try Data(Self.oldFiles.fingerprint(of: ["Encoder.mlmodelc"]).utf8)
+            .write(to: dir.appendingPathComponent(ParakeetModelStore.completionMarker))
+        let store = ParakeetModelStore(directory: dir, downloader: downloader)
+        let checker = checker(store)
+        let seen = Box<[DownloadedModelAction]>([])
+        store.onDownloaded = { [checker] in seen.value.append(checker.downloadCompleted()) }
+        await checker.checkNow()
+        downloader.fail = true
+        checker.downloadUpdate()
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        downloader.fail = false
+        downloader.delay = .seconds(5)
+        store.download()                 // Try again…
+        try await Task.sleep(for: .milliseconds(50))
+        store.cancelDownload()           // …cancelled
+        for _ in 0..<300 where store.isDownloading { try await Task.sleep(for: .milliseconds(10)) }
+        downloader.delay = .zero
+        store.download()                 // a plain Download later
+        for _ in 0..<300 where !store.isInstalled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(seen.value == [.selectAndLoad])
+    }
+
     /// The user changed the choice while the update downloaded: the finished update keeps it.
     @Test func aChoiceChangedDuringTheUpdateIsKept() async throws {
         let downloader = FakeDownloader(installed: true)

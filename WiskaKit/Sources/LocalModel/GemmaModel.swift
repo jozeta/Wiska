@@ -117,6 +117,7 @@ extension GemmaModel: UpdatableModelStore {
         if case .failed = store.status { true } else { false }
     }
     public var failedDownloads: Int { store.failedDownloads }
+    public var cancelledDownloads: Int { store.cancelledDownloads }
     public var installedRevision: String? { store.installedRevision }
     public var installedAt: Date? { store.installedAt }
     public var installedComponents: Set<String> { store.installedComponents }

@@ -10,6 +10,8 @@ public protocol UpdatableModelStore: AnyObject {
     var downloadFailed: Bool { get }
     /// How many downloads have failed so far (not cancelled ones).
     var failedDownloads: Int { get }
+    /// How many downloads have been cancelled so far.
+    var cancelledDownloads: Int { get }
     /// The installed files' fingerprint (or an older repo sha); nil when not recorded.
     var installedRevision: String? { get }
     /// When the installed model finished downloading.
@@ -62,6 +64,9 @@ public final class ModelUpdateChecker {
     /// The store's failure count when the update started: more since means it failed (and
     /// "Try again" finishes it), also if the retry began before the watcher looked.
     @ObservationIgnored private var failuresBefore = 0
+    /// The store's cancel count when the update started: a cancel since (also of "Try again") ends
+    /// the update, and the card's plain "Download" is a first install.
+    @ObservationIgnored private var cancelsBefore = 0
     @ObservationIgnored private let inUse: @MainActor () -> Bool
     @ObservationIgnored private let store: any UpdatableModelStore
     @ObservationIgnored private let source: any ModelRevisionSource
@@ -144,6 +149,7 @@ public final class ModelUpdateChecker {
     /// when the update started. Ends the replacement, so a later download is a first install again.
     public func downloadCompleted() -> DownloadedModelAction {
         defer { isUpdating = false }
+        let isUpdating = isUpdating && store.cancelledDownloads == cancelsBefore
         // A failure may have put the choice back (Gemma → Apple): then the choice from the start
         // counts. Otherwise the choice now does: the user may have changed it during the download.
         let inUse = store.failedDownloads > failuresBefore ? wasInUse : inUse()
@@ -161,6 +167,7 @@ public final class ModelUpdateChecker {
         guard case .updateAvailable = state else { return }
         wasInUse = inUse()
         failuresBefore = store.failedDownloads
+        cancelsBefore = store.cancelledDownloads
         store.remove()
         isUpdating = true
         store.startDownload()
@@ -168,8 +175,8 @@ public final class ModelUpdateChecker {
         Task { [weak self] in
             guard let self else { return }
             while store.isDownloading { try? await Task.sleep(for: .milliseconds(200)) }
-            // Failed: still replacing, until "Try again" completes (`downloadCompleted`). Cancelled:
-            // the card offers a plain "Download", which is a first install.
+            // Failed: still replacing, until "Try again" completes. Cancelled: a first install again
+            // (`downloadCompleted` also goes by the store's counts, for a retry this doesn't see).
             guard store.isInstalled else {
                 if !store.downloadFailed { isUpdating = false }
                 return
