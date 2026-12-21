@@ -12,7 +12,7 @@
 	<true/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
-	<!-- wiska:// links (Raycast, Alfred): paste or open a window; they never start the microphone. -->
+	<!-- wiska:// links (Raycast, Alfred): they only open windows; never paste or start the microphone. -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -1,10 +1,9 @@
 import Foundation
 
-/// What a `wiska://` link asks for. Any web page can open one, so links only paste or open
-/// windows: starting the microphone is for Shortcuts (App Intents) and the fn key.
+/// What a `wiska://` link asks for. Any web page can open one, so links only open windows:
+/// a link that pasted would put the last dictation into the page in front, and starting the
+/// microphone is for Shortcuts (App Intents) and the fn key.
 public enum WiskaLink: String, Sendable, Equatable, CaseIterable {
-    case pasteLast = "paste-last"
-    case pasteWhatISaid = "paste-what-i-said"
     case transcribe
     case whatCanISay = "what-can-i-say"
     case settings

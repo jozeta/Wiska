@@ -411,12 +411,10 @@ final class AppModel {
         log.notice("link: not one Wiska knows; ignored")
     }
 
-    /// A `wiska://` link (Raycast, Alfred, a web page): pastes or opens a window, never the mic.
+    /// A `wiska://` link (Raycast, Alfred, a web page): opens a window, never pastes or listens.
     func open(_ link: WiskaLink) {
         Self.log.notice("link: \(link.rawValue, privacy: .public)")
         switch link {
-        case .pasteLast: pasteLastDictation()
-        case .pasteWhatISaid: pasteWhatISaid()
         case .transcribe:
             transcribeMode = .file
             windowRequest = .transcribe

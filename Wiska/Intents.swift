@@ -1,4 +1,5 @@
 import AppIntents
+import Core
 import Foundation
 
 /// Shortcuts, Siri and Spotlight actions. They run on this Mac like the menu does; nothing
@@ -55,7 +56,7 @@ struct TranscribeAudioFileIntent: AppIntent {
         } else {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            url = folder.appendingPathComponent(file.filename.isEmpty ? "audio" : file.filename)
+            url = folder.appendingPathComponent(SafeFileName.make(file.filename))
             try file.data.write(to: url)
             temporary = folder
         }
