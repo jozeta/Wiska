@@ -291,6 +291,24 @@ final class SettingsStoreTests {
         #expect(PasteLastShortcut.controlOptionCommandV.carbonModifiers == 4096 | 2048 | 256)
     }
 
+    @Test func pasteRawShortcutDefaultsToControlOptionRAndPersists() {
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.pasteRawShortcut == .controlOptionR)
+        store.pasteRawShortcut = .optionCommandR
+        #expect(SettingsStore(defaults: defaults).pasteRawShortcut == .optionCommandR)
+        #expect(PasteRawShortcut.off.keyCode == nil)
+        #expect(PasteRawShortcut.controlOptionR.keyCode == 15)
+        #expect(PasteRawShortcut.controlOptionR.carbonModifiers == 4096 | 2048)
+        #expect(PasteRawShortcut.controlOptionCommandR.displayName == "⌃⌥⌘R")
+    }
+
+    @Test func lowerVolumeWhileDictatingDefaultsOffAndPersists() {
+        let store = SettingsStore(defaults: defaults)
+        #expect(!store.lowerVolumeWhileDictating)
+        store.lowerVolumeWhileDictating = true
+        #expect(SettingsStore(defaults: defaults).lowerVolumeWhileDictating)
+    }
+
     @Test func learnFromCorrectionsDefaultsOnAndPersists() {
         let store = SettingsStore(defaults: defaults)
         #expect(store.learnFromCorrections)

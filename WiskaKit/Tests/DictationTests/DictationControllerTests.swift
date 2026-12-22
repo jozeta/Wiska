@@ -372,6 +372,31 @@ struct DictationControllerTests {
         await controller.currentTask?.value
     }
 
+    /// 2.1 s of zeros (a muted mic): the badge says so while listening, and the failure says
+    /// "Mic heard nothing" instead of "No speech detected".
+    @Test func digitalSilenceIsAMicProblem() async throws {
+        transcriber.session.result = .success("")
+        let controller = makeController()
+        controller.handle(en)
+        audio.emit([Float](repeating: 0, count: 33_600))
+        for _ in 0..<200 where !controller.micSilent { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(controller.micSilent)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(controller.state == .failed(.micSilent))
+    }
+
+    @Test func quietRoomWithNoWordsIsNoSpeech() async {
+        transcriber.session.result = .success("")
+        let controller = makeController()
+        controller.handle(en)
+        audio.emit([Float](repeating: 0.003, count: 33_600))
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(controller.state == .failed(.noSpeech))
+        #expect(!controller.micSilent)
+    }
+
     @Test func cleanupLeavingNothingIsNoSpeech() async {
         // Review I1: saying only "scratch that" must not paste an empty string.
         cleaner.output = "  \n"
@@ -403,6 +428,37 @@ struct DictationControllerTests {
         #expect(record.appBundleID == "com.apple.TextEdit")
         #expect(record.language == .english)
         #expect(record.engine == .apple)
+    }
+
+    /// "Replace with what I said" needs the dictation as spoken (cleanup Off) next to the cleaned text.
+    @Test func pastedDictationCarriesWhatWasSaid() async {
+        let controller = makeController()
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(records.value.first?.plainText == "plain: hello world")
+    }
+
+    /// What was said uses the detected language's commands, like the cleanup did.
+    @Test func plainTextUsesTheDetectedLanguage() async {
+        let controller = makeController()
+        _ = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(cleaner.plainContexts.map(\.language) == [.english])
+        #expect(cleaner.plainContexts.first?.language == cleaner.contexts.first?.language)
+    }
+
+    @Test func failedPasteHasNoPlainText() async {
+        injector.error = .eventCreationFailed
+        let controller = makeController()
+        let records = recording(controller)
+        controller.handle(en)
+        controller.handle(.finish)
+        await controller.currentTask?.value
+        #expect(records.value.first?.plainText == nil)
     }
 
     @Test func failedPasteIsRecordedForRescue() async {

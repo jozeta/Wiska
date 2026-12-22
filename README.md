@@ -6,16 +6,16 @@ Private, on-device dictation for macOS. Hold **fn**, speak, release — your wor
   <img src="docs/images/settings-models.png" width="420" alt="Settings → Models: Parakeet, KB-Whisper and Gemma, downloaded and updated on request">
 </p>
 
-**Version: 1.4.6** · also shown in Settings → Help → About
+**Version: 1.5.0** · also shown in Settings → Help → About
 
-## What's new in 1.4.6
+## What's new in 1.5.0
 
-- **Dictation works next to a password field.** A password field left open in another app (secure input is system-wide) no longer stops dictation everywhere. Wiska refuses only when the text would go into a password field, and then the text isn't lost: it is copied for a minute (hidden from clipboard managers, not sent to your other devices) and the message names the app. This also covers switching apps before the paste, fn+⌃ commands and "Copy to clipboard only". A password manager's copied password that Wiska puts back after a dictation is cleared a minute later.
-- **Safer cleanup.** The model can no longer turn a question into a statement ("can you tell me if the store is open" → "The store is open.") or drop a "not", in any language — while repeated or corrected negations, false starts and sentences joined with a comma still get cleaned up.
-- **Voice commands.** "3 Komma 5" writes 3,5 (and English "1 comma 2" a list); "version 2 punkt 1" stays as said; "delete last sentence" handles Spanish "Así es.", French "M. Dupont" and Italian "ad es.".
-- **Models.** A failed model update finished with Try again, a cancelled update and a choice changed during an update all keep your choice of model.
-- **Smaller fixes.** Transcribe Audio File opens on the right tab; Paste Last survives deleting an older entry with the same text; a dictation copied because you switched apps counts as delivered; two copies of Wiska no longer delete each other's meeting recordings.
-- From 1.4.5: meetings are kept until transcribed, safer cleanup, and voice command and model fixes.
+- **Replace with what I said.** Didn't like the cleanup? Press **⌃⌥R** right after a dictation and the cleaned-up text is swapped for your words as you said them (voice commands, punctuation words and snippets still apply). If you've changed the text since, what you said is copied instead, so nothing you typed is touched.
+- **What Can I Say?** Every voice command, spoken punctuation mark, list word, snippet and saved command in one searchable window, per language (menu → What Can I Say…).
+- **"NO MIC".** A muted microphone or the wrong input no longer looks like "No speech detected": the notch says NO MIC and the message tells you where to fix it.
+- **Lower other sound while dictating** (optional, Settings → General): music and videos drop to 30% while Wiska listens and come back after.
+- **Shortcuts and links.** Toggle Dictation, Paste Last Dictation, Get Last Dictation and Transcribe Audio File in the Shortcuts app (and Siri, Spotlight), and `wiska://` links that open Wiska's windows from Raycast and Alfred. See [Shortcuts and links](#shortcuts-and-links).
+- From 1.4.6: dictation works next to a password field, safer cleanup, voice command and model fixes.
 
 Older versions: see [CHANGELOG.md](CHANGELOG.md).
 
@@ -53,6 +53,11 @@ Wiska then asks for the permissions it needs — **Microphone** (to hear you), *
 - **History** — search and filter past dictations, see exactly what cleanup changed, and track words per day, time saved, top apps and languages. Kept for as long as you choose (or not at all).
 - **Insert or copy** — paste into the active app, or only copy to the clipboard.
 - **Paste the last dictation again** — ⌃⌥V (or another shortcut, Settings → General) or the menu, when the text landed in the wrong place.
+- **Replace with what I said** — ⌃⌥R (or another shortcut, Settings → General) or the menu swaps the last dictation's cleaned-up text for your words as said. Only text still right before the cursor, unchanged, is replaced (in apps that expose their text; elsewhere it's copied for ⌘V).
+- **What Can I Say?** — a searchable list of every voice command, punctuation word, list word, snippet and saved command, for each of your languages.
+- **Mic check** — a microphone that sends only silence (muted, wrong input) shows NO MIC while you talk, and says where to fix it.
+- **Lower other sound while dictating** — optional (Settings → General, off by default): the Mac's volume goes to 30% while Wiska listens, and back after; if you change it meanwhile, yours is kept.
+- **Shortcuts and links** — Shortcuts actions and `wiska://` links; see [Shortcuts and links](#shortcuts-and-links).
 - **Transcribe audio files** — voice memos, meetings, interviews (up to three hours; m4a, mp3, wav…) to text with your speech engine settings, optionally cleaned up like a dictation (fillers out, punctuation fixed; words like "new line" stay words): Wiska's menu → Transcribe Audio File….
 - **Record meetings** — Wiska's menu → Record Meeting… records a call (Zoom, Teams, FaceTime…) and your microphone, then writes a transcript with times. With *Identify speakers* (a 21 MB model, downloaded in Settings → Models) the people on the call are told apart by voice — Speaker 1, Speaker 2… — and you name them afterwards (setting *People on the call* helps most when voices sound alike); someone talking over another is marked, and without headphones the call leaking into your microphone is left out of your lines; with *Write notes* Apple Intelligence or Gemma adds a summary, decisions and action items with who owns them. Needs the Screen & System Audio Recording permission — optional, and only for this: allow it in setup or when you first record; the audio is deleted once it's transcribed. Use headphones for a clean split, and tell the others you're recording.
 - **Speed stats** — History → Stats shows how long each speech engine typically takes from releasing fn to the text, split into transcription, cleanup and paste.
@@ -119,12 +124,36 @@ Clippy here is an original drawing in the spirit of the Office assistant; Wiska 
 | Nothing selected, hold fn+⌃, say what to write | Write at the cursor |
 | Hold fn+⌃, start with a saved command ("formal") | Use its instruction |
 | ⌃⌥V | Paste the last dictation again |
+| ⌃⌥R | Replace the last dictation with what you said |
 
 With the Magical Orb or Clippy, drag them with the mouse to move them.
 
 Tip: set **System Settings → Keyboard → "Press 🌐 key to" → Do Nothing**, so fn doesn't also open the emoji picker.
 
-Settings has a **Help** tab with examples, voice commands for each of your languages, and troubleshooting.
+Settings has a **Help** tab with examples, voice commands for each of your languages, and troubleshooting. **What Can I Say?** in Wiska's menu lists everything you can say, searchable.
+
+### Shortcuts and links
+
+In the **Shortcuts** app, search for Wiska:
+
+| Action | Does |
+|---|---|
+| Toggle Dictation | Starts a hands-free dictation (like double-tapping fn), or finishes the one that's listening |
+| Paste Last Dictation | Pastes your last dictation at the cursor |
+| Get Last Dictation | Gives your last dictation's text to the shortcut, without pasting |
+| Transcribe Audio File | Takes an audio or video file and returns the cleaned-up transcript |
+
+The first three also work with Siri and Spotlight ("Dictate with Wiska").
+
+Links, for Raycast, Alfred or a script (`open wiska://transcribe`):
+
+| Link | Does |
+|---|---|
+| `wiska://transcribe` | Opens Transcribe Audio File |
+| `wiska://what-can-i-say` | Opens What Can I Say? |
+| `wiska://settings` | Opens Settings |
+
+Links only open windows: any web page can open a link, so a link that pasted would hand your last dictation to that page, and one that listened could start your microphone. To paste or dictate from outside Wiska, use the Shortcuts actions.
 
 ## Privacy
 

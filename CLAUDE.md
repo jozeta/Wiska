@@ -7,7 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Wiska is private, on-device dictation for macOS 26+ on Apple Silicon: hold **fn**, speak,
 release, and cleaned-up text is pasted at the cursor. It supports nine languages, Apple Speech or
 NVIDIA Parakeet, optional KB-Whisper (Swedish) and Gemma models, per-app styles, voice commands,
-edit-by-voice (fn+⌃), file transcription, meeting recording, history and Sparkle auto-updates.
+edit-by-voice (fn+⌃), "Replace with what I said" (⌃⌥R), What Can I Say?, file transcription,
+meeting recording, history, Shortcuts actions and `wiska://` links (which only open windows:
+any web page can open one, so they never paste or start the microphone), and Sparkle auto-updates.
 
 ## Commands
 

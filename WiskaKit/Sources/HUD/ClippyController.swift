@@ -121,7 +121,9 @@ final class ClippyController: DictationPresenter {
         switch content {
         case .hidden:
             mood == .success ? ("Done!", "", false, true) : ("", "", false, false)
-        case .listening(_, let badge, let preview, let handsFree, let isCommand):
+        case .listening(_, _, let preview, _, _, true):
+            (HUDContent.noMicText, preview, true, true)
+        case .listening(_, let badge, let preview, let handsFree, let isCommand, _):
             (isCommand ? "\(badge) — I'm listening…" : handsFree ? "Listening (hands-free)…" : "Listening…",
              preview, false, true)
         case .working(let text, _):

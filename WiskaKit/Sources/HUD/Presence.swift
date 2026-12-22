@@ -31,7 +31,7 @@ final class Presence {
     func mood(at now: Date = Date()) -> Mood {
         switch content {
         case .hidden: now < successUntil ? .success : .idle
-        case .listening(_, _, _, _, let isCommand): .listening(command: isCommand)
+        case .listening(_, _, _, _, let isCommand, _): .listening(command: isCommand)
         case .working(_, let activity): .working(activity)
         case .message: .message
         case .error: .error
@@ -49,7 +49,7 @@ final class Presence {
 
     /// The microphone frame to animate with (silent unless listening).
     var audio: AudioLevel {
-        if case .listening(let audio, _, _, _, _) = content { return audio }
+        if case .listening(let audio, _, _, _, _, _) = content { return audio }
         return .silent
     }
 

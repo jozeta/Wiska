@@ -79,9 +79,13 @@ public protocol TextCleaner {
     /// The same, knowing where the dictation goes and, if fixed, its language: a warmed model
     /// session can then match the dictation exactly.
     func prewarm(for context: DictationContext)
+    /// The dictation as spoken: what cleanup level Off gives (voice commands, spoken
+    /// punctuation, snippets and the dictionary, nothing else), whatever the level is set to.
+    func plain(_ text: String, context: DictationContext) -> String
 }
 
 public extension TextCleaner {
+    func plain(_ text: String, context: DictationContext) -> String { text }
     func prewarm() {}
     func prewarm(for context: DictationContext) { prewarm() }
 }

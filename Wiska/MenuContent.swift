@@ -81,6 +81,17 @@ struct MenuContent: View {
                   systemImage: "doc.on.clipboard")
         }
         .disabled(model.lastDictation == nil)
+        Button {
+            model.pasteWhatISaid(after: .milliseconds(250))
+        } label: {
+            Label(model.settings.pasteRawShortcut == .off
+                  ? "Replace With What I Said" : "Replace With What I Said (\(model.settings.pasteRawShortcut.displayName))",
+                  systemImage: "arrow.uturn.backward")
+        }
+        .disabled(model.lastPaste == nil)
+        Button { WhatCanISayWindow.open(openWindow) } label: {
+            Label("What Can I Say?…", systemImage: "text.bubble")
+        }
         Button { HistoryWindow.open(openWindow) } label: {
             Label("History…", systemImage: "clock.arrow.circlepath")
         }
@@ -89,7 +100,7 @@ struct MenuContent: View {
         // Audio files and meetings.
         Divider()
         Button {
-            model.transcribeMode = .file
+            model.showTranscribe(.file)
             TranscribeFileWindow.open(openWindow)
         } label: {
             Label("Transcribe Audio File…", systemImage: "waveform.badge.plus")

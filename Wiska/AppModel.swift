@@ -91,8 +91,36 @@ final class AppModel {
     @ObservationIgnored private var restartOffer = RestartOffer()
     /// The last dictation's text, kept for "Paste last dictation" (also when history is off).
     @ObservationIgnored private var lastDictationText: String?
+    /// The text History keeps for that dictation (its cleaned text, also after "Replace with what
+    /// I said"), so deleting it there forgets it here too.
+    @ObservationIgnored private var lastDictationStoredAs: String?
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
-    @ObservationIgnored private let lastPaster = PasteboardInjector()
+    /// Pastes dictations, Paste Last and Replace: one paster, so a paste right after another puts
+    /// the user's clipboard back first instead of saving the dictation as "their clipboard".
+    @ObservationIgnored private let lastPaster: PasteboardInjector
+    /// Settings → General → "Lower other sound while dictating".
+    @ObservationIgnored private let outputVolume = SystemOutputVolume()
+    @ObservationIgnored private lazy var volumeDucker = VolumeDucker(
+        output: outputVolume,
+        load: { UserDefaults.standard.data(forKey: "duckedVolumes")
+            .flatMap { try? JSONDecoder().decode([VolumeDucker.Ducked].self, from: $0) } ?? [] },
+        save: { states in
+            if !states.isEmpty, let data = try? JSONEncoder().encode(states) {
+                UserDefaults.standard.set(data, forKey: "duckedVolumes")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "duckedVolumes")
+            }
+        })
+    /// The last dictation pasted into a field whose cleaned text differs from what was said, for
+    /// "Replace with what I said". Spent once used; any new dictation replaces it.
+    private(set) var lastPaste: LastPaste? {
+        didSet { lastPasteGeneration += 1 }
+    }
+    /// Changes with every new or cleared `lastPaste`: a replace that failed puts its dictation back
+    /// only if nothing newer came meanwhile.
+    @ObservationIgnored private var lastPasteGeneration = 0
+    struct LastPaste { let final: String; let plain: String; let app: String? }
+    @ObservationIgnored private lazy var pasteRawShortcut = GlobalShortcut { [weak self] in self?.pasteWhatISaid() }
 
     init() {
         LegacyMigration.run()   // before any store touches the data folder
@@ -150,6 +178,8 @@ final class AppModel {
         let cleanupRewriter = SwitchingRewriter(choice: { settings.languageModel }, apple: rewriter, local: localRewriter)
         let appleEditor = FoundationModelsEditor()
         let localEditor = LocalEditor(generator: gemma)
+        let paster = PasteboardInjector()
+        lastPaster = paster
         controller = DictationController(
             audio: MicrophoneRecorder(),
             transcriber: { [weak self] choice in self?.transcriber(for: choice) ?? AppleTranscriber() },
@@ -162,7 +192,7 @@ final class AppModel {
                                      // An automatic dictation is most likely in the language heard last.
                                      likelyLanguage: { settings.enabledLanguages.count == 1
                                          ? settings.enabledLanguages.first : settings.lastDetectedLanguage }),
-            injector: SwitchingInjector(mode: { settings.outputMode }, insert: PasteboardInjector(),
+            injector: SwitchingInjector(mode: { settings.outputMode }, insert: paster,
                                         copy: ClipboardCopier()),
             contextProvider: {
                 let bundleID = FrontApp.bundleID()
@@ -216,7 +246,19 @@ final class AppModel {
             let finishedCopy = state == .idle && dictationState == .injecting
                 && (settings.outputMode == .clipboard || controller.copiedInsteadOfPasting)
             // A new dictation: the last one's correction watch ends now.
-            if state == .listening && dictationState != .listening { correctionWatcher.finish() }
+            if state == .listening && dictationState != .listening {
+                correctionWatcher.finish()
+                // Whatever this one turns into (a command, a cancel), the last paste is no longer
+                // the text before the cursor.
+                lastPaste = nil
+                if settings.lowerVolumeWhileDictating {
+                    volumeDucker.duck(after: .milliseconds(400))   // a held fn, not a tap
+                } else {
+                    volumeDucker.settle()   // also with the setting turned off since
+                }
+            }
+            // Listening is over, however it ended: the sound comes back.
+            if state != .listening { volumeDucker.restore() }
             if dictationState != state { dictationState = state }
             // A hands-free dictation that ended any way but fn/Esc must not leave fn locked.
             if handsFreeLatch.update(listening: state == .listening, handsFree: controller.isHandsFree) {
@@ -243,7 +285,17 @@ final class AppModel {
             let inField = record.pasted && !controller.copiedInsteadOfPasting
             if inField && !settings.firstDictationDone { settings.firstDictationDone = true }
             history?.add(record, retention: settings.historyRetention)
-            if !record.finalText.isEmpty { lastDictationText = record.finalText }
+            if !record.finalText.isEmpty {
+                lastDictationText = record.finalText
+                lastDictationStoredAs = record.finalText
+            }
+            // Only a dictation Wiska pasted: with "Copy to clipboard only", Wiska never pastes.
+            if inField, settings.outputMode == .insert, let plain = record.plainText, !plain.isEmpty,
+               plain != record.finalText {
+                lastPaste = LastPaste(final: record.finalText, plain: plain, app: record.appBundleID)
+            } else {
+                lastPaste = nil
+            }
             if inField && settings.outputMode == .insert && settings.learnFromCorrections {
                 watchForCorrections(of: record.finalText)
             }
@@ -254,8 +306,11 @@ final class AppModel {
         // Deleted from History (one entry, Delete All, retention): Paste Last must not bring it back.
         // An older entry with the same text going leaves the newest dictation, so it stays.
         history?.onDelete = { [weak self] deletion in
-            guard let self, let text = lastDictationText, history?.forgets(text, after: deletion) ?? true else { return }
+            guard let self, let text = lastDictationStoredAs ?? lastDictationText,
+                  history?.forgets(text, after: deletion) ?? true else { return }
             lastDictationText = nil
+            lastDictationStoredAs = nil
+            lastPaste = nil
         }
         // Load Parakeet after any download (also when Settings is closed).
         parakeetStore.onDownloaded = { [weak self] in
@@ -298,9 +353,13 @@ final class AppModel {
 
     func start() {
         logLaunch()
+        volumeDucker.restoreLeftover()   // the last run quit or crashed while the sound was down
+        // Headphones unplugged while the sound was down get it back when they return.
+        outputVolume.onDevicesChanged = { [weak self] in self?.volumeDucker.settle() }
         removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()
+        applyPasteRawShortcut()
         refreshPermissions()
         syncAppleLanguages()   // also frees slots leaked by an earlier run
         warmUpParakeetIfSelected()
@@ -381,6 +440,122 @@ final class AppModel {
         if !pasteLastShortcut.register(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) {
             flash("\(shortcut.displayName) is taken by another app", for: .seconds(2))
         }
+    }
+
+    /// A window a `wiska://` link asked for; the menu bar label opens it (it has `openWindow`).
+    var windowRequest: WindowRequest?
+    enum WindowRequest: Equatable { case transcribe, whatCanISay, settings }
+
+    /// The Transcribe window's tab to open on. A meeting being recorded keeps its tab: the file tab
+    /// hides the Stop button.
+    func showTranscribe(_ mode: TranscribeMode) {
+        transcribeMode = meetingRecorder.isRecording ? .meeting : mode
+    }
+
+    /// The link itself may hold anything: only the fact is logged.
+    static func logIgnoredLink() {
+        log.notice("link: not one Wiska knows; ignored")
+    }
+
+    /// A `wiska://` link (Raycast, Alfred, a web page): opens a window, never pastes or listens.
+    func open(_ link: WiskaLink) {
+        Self.log.notice("link: \(link.rawValue, privacy: .public)")
+        switch link {
+        case .transcribe:
+            showTranscribe(.file)
+            windowRequest = .transcribe
+        case .whatCanISay: windowRequest = .whatCanISay
+        case .settings: windowRequest = .settings
+        }
+    }
+
+    /// Shortcuts → Toggle Dictation: starts a hands-free dictation like a double-tap of fn, or
+    /// finishes the one that's listening.
+    func toggleDictation() {
+        switch dictationState {
+        case .idle, .failed:
+            guard missingPermissions.isEmpty else {
+                Self.log.notice("toggle dictation: blocked by missing permissions")
+                flash("Wiska needs Microphone and Accessibility — open Setup", for: .seconds(2))
+                return
+            }
+            handle(.pressed(shifted: false))
+            handle(.locked)
+            // fn knows nothing of this dictation: lock it, so a tap finishes and Esc cancels.
+            if controller.isHandsFree { hotkey.lockHandsFree() }
+        case .listening:
+            controller.handle(.finish)
+        case .preparingModel, .transcribing, .cleaning, .editing, .writing, .injecting:
+            break
+        }
+    }
+
+    /// Settings → General → "Replace with what I said": registers the chosen shortcut (or none).
+    func applyPasteRawShortcut() {
+        let shortcut = settings.pasteRawShortcut
+        if !pasteRawShortcut.register(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) {
+            flash("\(shortcut.displayName) is taken by another app", for: .seconds(2))
+        }
+    }
+
+    /// Swaps the last pasted dictation for the words as spoken (cleanup Off). Only text that is
+    /// still right before the cursor, unchanged, is replaced; otherwise what was said is copied.
+    func pasteWhatISaid(after delay: Duration = .zero) {
+        guard let paste = lastPaste else {
+            Self.log.notice("replace with what I said: nothing to replace")
+            flash("Nothing to replace", for: .milliseconds(1_200))
+            return
+        }
+        // Spent at once: a second press while this one runs finds nothing (and doesn't copy over
+        // the clipboard the paste is about to put back).
+        lastPaste = nil
+        let generation = lastPasteGeneration
+        Task { [weak self] in
+            // From the menu: let it close, so the app underneath has focus again.
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard let self else { return }
+            // A dictation started or finished during the delay: the text before the cursor may
+            // be that one's now, so this replace is over.
+            guard lastPasteGeneration == generation, dictationState == .idle || isFailed(dictationState) else {
+                Self.log.notice("replace with what I said: a newer dictation came first; dropped")
+                return
+            }
+            // Wiska changes the field now (or the user will, with ⌘V): not the user correcting it.
+            correctionWatcher.cancel()
+            let sameApp = paste.app == nil || FrontApp.bundleID() == paste.app
+            guard sameApp, let selected = PastedTextSelector.selectPasted(paste.final) else {
+                Self.log.notice("replace with what I said: pasted text not found (same app: \(sameApp, privacy: .public)); copied")
+                do {
+                    try await ClipboardCopier().inject(paste.plain)
+                    flash("Couldn't find it — what you said is copied, press ⌘V", for: .milliseconds(2_500))
+                } catch {
+                    flash("Couldn't copy what you said", for: .milliseconds(1_500))
+                }
+                return
+            }
+            /// Nothing changed: the dictation can be replaced again, unless a newer one came.
+            @MainActor func putBack() {
+                PastedTextSelector.placeCaret(at: NSMaxRange(selected))   // no dictation left selected
+                if lastPaste == nil, lastPasteGeneration == generation { lastPaste = paste }
+            }
+            do {
+                try await lastPaster.inject(paste.plain)
+                Self.log.notice("replace with what I said: pasted \(Log.words(paste.plain)) words")
+                if lastPasteGeneration == generation { lastDictationText = paste.plain }   // still the newest
+            } catch InjectionError.secureInputActive(let app) {
+                putBack()
+                Self.log.notice("replace with what I said: blocked by a password field")
+                flash(DictationFailure.secureInput(app: app, copied: false).message, for: .milliseconds(1_500))
+            } catch {
+                putBack()
+                Self.log.error("replace with what I said failed: \(Log.summary(error), privacy: .public)")
+                flash("Couldn't paste", for: .milliseconds(1_500))
+            }
+        }
+    }
+
+    private func isFailed(_ state: DictationController.State) -> Bool {
+        if case .failed = state { true } else { false }
     }
 
     /// The last dictation, or the newest in History after a relaunch.
@@ -550,6 +725,7 @@ final class AppModel {
                                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.meetingRecorder.abandon()
+                self?.volumeDucker.restore()
                 // A password field's text on the clipboard mustn't outlive Wiska's timer that removes it.
                 self?.passwordFieldCopier.restoreNow()
                 MeetingFolders.sweep(removingOwner: getpid())
@@ -618,7 +794,11 @@ final class AppModel {
     /// Settings → History → "Keep history" changed. Off deletes all history: the copy kept for
     /// Paste Last goes too (also without a history store). Later dictations are kept again.
     func retentionChanged() {
-        if settings.historyRetention == .off { lastDictationText = nil }
+        if settings.historyRetention == .off {
+            lastDictationText = nil
+            lastDictationStoredAs = nil
+            lastPaste = nil
+        }
         applyRetention()
     }
 
@@ -969,7 +1149,7 @@ final class AppModel {
         case .idle: .hidden
         case .listening: .listening(audio: audio, badge: controller.isCommand ? commandBadge : badge,
                                     preview: controller.preview, handsFree: controller.isHandsFree,
-                                    isCommand: controller.isCommand)
+                                    isCommand: controller.isCommand, micSilent: controller.micSilent)
         case .editing: .working("Editing…", activity: .editing)
         case .writing: .working("Writing…", activity: .writing)
         // Downloading Apple's assets, or loading Parakeet into memory.

@@ -15,6 +15,9 @@ build-release.log
 .claude/settings.local.json
 .claude/worktrees/
 .worktrees/
+PRODUCT_RESEARCH_AND_FEATURE_ROADMAP.md
+research_notes/
+reports/
 .env
 .env.*
 !.env.example

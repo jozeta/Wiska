@@ -113,7 +113,7 @@ public final class HUDPanelController {
         if case .hidden? = previous { grown = false } else { grown = current }
         switch content {
         case .hidden: return false
-        case .listening(_, _, let preview, _, _): return grown || !preview.isEmpty
+        case .listening(_, _, let preview, _, _, _): return grown || !preview.isEmpty
         default: return grown
         }
     }

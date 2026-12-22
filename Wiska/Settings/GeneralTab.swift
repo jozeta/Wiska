@@ -51,6 +51,16 @@ struct GeneralTab: View {
                 }
                 Text("Pastes your last dictation at the cursor again, in any app — handy when it landed in the wrong place. Also in Wiska's menu.")
                     .font(.caption).foregroundStyle(.secondary)
+                Picker("Replace with what I said", selection: Binding(
+                    get: { settings.pasteRawShortcut },
+                    set: { settings.pasteRawShortcut = $0; model.applyPasteRawShortcut() })) {
+                    ForEach(PasteRawShortcut.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                Text("Right after a dictation, swaps the cleaned-up text for your words as you said them — voice commands, punctuation words and snippets still apply. If the text was changed since, what you said is copied instead.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Lower other sound while dictating", isOn: $settings.lowerVolumeWhileDictating)
+                Text("Turns the Mac's volume down to 30% while Wiska listens, and back up when you finish. If you change the volume meanwhile, yours is kept.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show live preview (Notch Dropdown and Clippy)", isOn: $settings.livePreview)
                 Text("The words appear under the waveform as you speak (Apple engine only).")
                     .font(.caption).foregroundStyle(.secondary)

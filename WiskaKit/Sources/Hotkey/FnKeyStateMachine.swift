@@ -123,6 +123,13 @@ public struct FnKeyStateMachine {
         }
     }
 
+    /// Enter hands-free without a double-tap (a dictation started from Shortcuts): fn then
+    /// finishes it and Esc cancels it, as after a double-tap.
+    public mutating func lock() {
+        clear()
+        isLocked = true
+    }
+
     /// Leave hands-free (the dictation ended some other way: silence, the time cap, an error).
     /// Does nothing unless locked, so it never disarms a first tap.
     public mutating func unlock() {
