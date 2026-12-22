@@ -289,7 +289,9 @@ final class AppModel {
                 lastDictationText = record.finalText
                 lastDictationStoredAs = record.finalText
             }
-            if inField, let plain = record.plainText, !plain.isEmpty, plain != record.finalText {
+            // Only a dictation Wiska pasted: with "Copy to clipboard only", Wiska never pastes.
+            if inField, settings.outputMode == .insert, let plain = record.plainText, !plain.isEmpty,
+               plain != record.finalText {
                 lastPaste = LastPaste(final: record.finalText, plain: plain, app: record.appBundleID)
             } else {
                 lastPaste = nil
@@ -512,6 +514,12 @@ final class AppModel {
             // From the menu: let it close, so the app underneath has focus again.
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard let self else { return }
+            // A dictation started or finished during the delay: the text before the cursor may
+            // be that one's now, so this replace is over.
+            guard lastPasteGeneration == generation, dictationState == .idle || isFailed(dictationState) else {
+                Self.log.notice("replace with what I said: a newer dictation came first; dropped")
+                return
+            }
             // Wiska changes the field now (or the user will, with ⌘V): not the user correcting it.
             correctionWatcher.cancel()
             let sameApp = paste.app == nil || FrontApp.bundleID() == paste.app
@@ -533,7 +541,7 @@ final class AppModel {
             do {
                 try await lastPaster.inject(paste.plain)
                 Self.log.notice("replace with what I said: pasted \(Log.words(paste.plain)) words")
-                lastDictationText = paste.plain
+                if lastPasteGeneration == generation { lastDictationText = paste.plain }   // still the newest
             } catch InjectionError.secureInputActive(let app) {
                 putBack()
                 Self.log.notice("replace with what I said: blocked by a password field")
@@ -544,6 +552,10 @@ final class AppModel {
                 flash("Couldn't paste", for: .milliseconds(1_500))
             }
         }
+    }
+
+    private func isFailed(_ state: DictationController.State) -> Bool {
+        if case .failed = state { true } else { false }
     }
 
     /// The last dictation, or the newest in History after a relaunch.

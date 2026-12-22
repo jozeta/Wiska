@@ -25,6 +25,8 @@ public final class VolumeDucker {
     /// Half a volume-key step (1/16): devices round to their own steps (Bluetooth), while one key
     /// press is the user's change.
     static let tolerance: Float = 1.0 / 32
+    /// One press of a volume key.
+    static let step: Float = 1.0 / 16
 
     private let output: any OutputVolume
     private let factor: Float
@@ -60,7 +62,8 @@ public final class VolumeDucker {
         guard current == nil, let device = output.defaultDevice(),
               let original = output.volume(of: device), original > 0 else { return }
         let lowered = original * factor
-        guard output.setVolume(lowered, of: device) else { return }
+        // Under one volume step a device may round it to silence: already quiet enough.
+        guard lowered >= Self.step, output.setVolume(lowered, of: device) else { return }
         current = Ducked(device: device, original: original, requested: lowered,
                          readBack: output.volume(of: device) ?? lowered)
         persist()
