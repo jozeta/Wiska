@@ -6,6 +6,8 @@ import Foundation
 /// leaves it.
 struct ToggleDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Toggle Dictation"
+    /// Your dictations and microphone: never from a locked Mac (Siri can run while locked).
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let description = IntentDescription("Starts a hands-free dictation, or finishes the one that's listening.")
     /// Time for Spotlight, Siri or Shortcuts to hand focus back to the app underneath.
     static let focusDelay: Duration = .milliseconds(500)
@@ -23,6 +25,8 @@ struct ToggleDictationIntent: AppIntent {
 
 struct PasteLastDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Paste Last Dictation"
+    /// Your dictations and microphone: never from a locked Mac (Siri can run while locked).
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let description = IntentDescription("Pastes your last dictation at the cursor again.")
     @Dependency private var model: AppModel
 
@@ -35,6 +39,8 @@ struct PasteLastDictationIntent: AppIntent {
 
 struct GetLastDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Last Dictation"
+    /// Your dictations and microphone: never from a locked Mac (Siri can run while locked).
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let description = IntentDescription("Gives your last dictation's text to the shortcut, without pasting it.")
     @Dependency private var model: AppModel
 
@@ -46,6 +52,8 @@ struct GetLastDictationIntent: AppIntent {
 
 struct TranscribeAudioFileIntent: AppIntent {
     static let title: LocalizedStringResource = "Transcribe Audio File"
+    /// Your dictations and microphone: never from a locked Mac (Siri can run while locked).
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let description = IntentDescription("Transcribes an audio or video file on this Mac and cleans up the text.")
     @Parameter(title: "File", supportedContentTypes: [.audio, .movie])
     var file: IntentFile
