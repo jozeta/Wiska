@@ -95,7 +95,9 @@ final class AppModel {
     /// I said"), so deleting it there forgets it here too.
     @ObservationIgnored private var lastDictationStoredAs: String?
     @ObservationIgnored private lazy var pasteLastShortcut = GlobalShortcut { [weak self] in self?.pasteLastDictation() }
-    @ObservationIgnored private let lastPaster = PasteboardInjector()
+    /// Pastes dictations, Paste Last and Replace: one paster, so a paste right after another puts
+    /// the user's clipboard back first instead of saving the dictation as "their clipboard".
+    @ObservationIgnored private let lastPaster: PasteboardInjector
     /// Settings → General → "Lower other sound while dictating".
     @ObservationIgnored private let volumeDucker = VolumeDucker(
         output: SystemOutputVolume(),
@@ -175,6 +177,8 @@ final class AppModel {
         let cleanupRewriter = SwitchingRewriter(choice: { settings.languageModel }, apple: rewriter, local: localRewriter)
         let appleEditor = FoundationModelsEditor()
         let localEditor = LocalEditor(generator: gemma)
+        let paster = PasteboardInjector()
+        lastPaster = paster
         controller = DictationController(
             audio: MicrophoneRecorder(),
             transcriber: { [weak self] choice in self?.transcriber(for: choice) ?? AppleTranscriber() },
@@ -187,7 +191,7 @@ final class AppModel {
                                      // An automatic dictation is most likely in the language heard last.
                                      likelyLanguage: { settings.enabledLanguages.count == 1
                                          ? settings.enabledLanguages.first : settings.lastDetectedLanguage }),
-            injector: SwitchingInjector(mode: { settings.outputMode }, insert: PasteboardInjector(),
+            injector: SwitchingInjector(mode: { settings.outputMode }, insert: paster,
                                         copy: ClipboardCopier()),
             contextProvider: {
                 let bundleID = FrontApp.bundleID()

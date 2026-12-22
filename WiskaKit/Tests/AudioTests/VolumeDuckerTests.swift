@@ -134,6 +134,16 @@ struct VolumeDuckerTests {
         #expect(output.value == 0.5)
     }
 
+    /// Quiet to begin with (10% → 3%), then turned off by the user: silence is their choice.
+    @Test func turnedAllTheWayDownStaysDown() {
+        let output = FakeVolume(0.1)
+        let ducker = ducker(output)
+        ducker.duck()
+        output.value = 0
+        ducker.restore()
+        #expect(output.value == 0)
+    }
+
     /// A volume key press is a 1/16 step: that's the user, and it stays.
     @Test func aVolumeKeyStepIsTheUsers() {
         let output = FakeVolume(0.8)

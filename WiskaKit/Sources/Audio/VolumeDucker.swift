@@ -92,6 +92,7 @@ public final class VolumeDucker {
     /// gone, so it can be tried again when it's back.
     private func putBack(_ state: Ducked) -> Bool {
         guard let now = output.volume(of: state.device) else { return false }
+        guard now > 0 else { return true }   // turned all the way down: the user's choice
         if abs(now - state.requested) < Self.tolerance || abs(now - state.readBack) < Self.tolerance {
             _ = output.setVolume(state.original, of: state.device)
         }
