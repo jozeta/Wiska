@@ -5,7 +5,17 @@ import Foundation
 /// Output devices' volume (what the volume keys change), via Core Audio, by device UID.
 @MainActor
 public final class SystemOutputVolume: OutputVolume {
-    public init() {}
+    /// Runs on the main thread when output devices come or go (headphones plugged in).
+    public var onDevicesChanged: (@MainActor () -> Void)?
+
+    public init() {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.onDevicesChanged?() }
+        }
+    }
 
     public func defaultDevice() -> String? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,

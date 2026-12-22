@@ -207,6 +207,21 @@ struct VolumeDuckerTests {
         #expect(store.saved.isEmpty)
     }
 
+    /// Plugged back in (Core Audio says the devices changed): restored at once, no dictation needed.
+    @Test func settleRestoresADeviceThatCameBack() {
+        let output = FakeVolume(0.8)
+        output.values["speakers"] = 0.5
+        let ducker = ducker(output)
+        ducker.duck()
+        let lowered = output.value
+        output.values["headphones"] = nil
+        output.device = "speakers"
+        ducker.restore()
+        output.values["headphones"] = lowered
+        ducker.settle()
+        #expect(output.value == 0.8)
+    }
+
     /// Wiska quit or crashed while the sound was down: the next launch puts it back.
     @Test func aLeftoverDuckIsRestoredAtLaunch() {
         let output = FakeVolume(0.8)

@@ -99,8 +99,9 @@ final class AppModel {
     /// the user's clipboard back first instead of saving the dictation as "their clipboard".
     @ObservationIgnored private let lastPaster: PasteboardInjector
     /// Settings → General → "Lower other sound while dictating".
-    @ObservationIgnored private let volumeDucker = VolumeDucker(
-        output: SystemOutputVolume(),
+    @ObservationIgnored private let outputVolume = SystemOutputVolume()
+    @ObservationIgnored private lazy var volumeDucker = VolumeDucker(
+        output: outputVolume,
         load: { UserDefaults.standard.data(forKey: "duckedVolumes")
             .flatMap { try? JSONDecoder().decode([VolumeDucker.Ducked].self, from: $0) } ?? [] },
         save: { states in
@@ -250,7 +251,11 @@ final class AppModel {
                 // Whatever this one turns into (a command, a cancel), the last paste is no longer
                 // the text before the cursor.
                 lastPaste = nil
-                if settings.lowerVolumeWhileDictating { volumeDucker.duck(after: .milliseconds(400)) }   // a held fn, not a tap
+                if settings.lowerVolumeWhileDictating {
+                    volumeDucker.duck(after: .milliseconds(400))   // a held fn, not a tap
+                } else {
+                    volumeDucker.settle()   // also with the setting turned off since
+                }
             }
             // Listening is over, however it ended: the sound comes back.
             if state != .listening { volumeDucker.restore() }
@@ -347,6 +352,8 @@ final class AppModel {
     func start() {
         logLaunch()
         volumeDucker.restoreLeftover()   // the last run quit or crashed while the sound was down
+        // Headphones unplugged while the sound was down get it back when they return.
+        outputVolume.onDevicesChanged = { [weak self] in self?.volumeDucker.settle() }
         removeMeetingRecordingsAtQuit()
         applyModelMemory()
         applyPasteLastShortcut()

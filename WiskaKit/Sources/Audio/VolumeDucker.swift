@@ -82,6 +82,9 @@ public final class VolumeDucker {
         settleOwed()
     }
 
+    /// Restores lowered devices that were gone and are back (call when the devices change).
+    public func settle() { settleOwed() }
+
     private func settleOwed() {
         guard !owed.isEmpty else { return }
         owed = owed.filter { !putBack($0) }
