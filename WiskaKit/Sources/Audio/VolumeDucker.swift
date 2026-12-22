@@ -22,6 +22,10 @@ public final class VolumeDucker {
         public let readBack: Float
     }
 
+    /// Half a volume-key step (1/16): devices round to their own steps (Bluetooth), while one key
+    /// press is the user's change.
+    static let tolerance: Float = 1.0 / 32
+
     private let output: any OutputVolume
     private let factor: Float
     private let load: @MainActor () -> [Ducked]
@@ -88,7 +92,7 @@ public final class VolumeDucker {
     /// gone, so it can be tried again when it's back.
     private func putBack(_ state: Ducked) -> Bool {
         guard let now = output.volume(of: state.device) else { return false }
-        if abs(now - state.requested) < 0.01 || abs(now - state.readBack) < 0.01 {
+        if abs(now - state.requested) < Self.tolerance || abs(now - state.readBack) < Self.tolerance {
             _ = output.setVolume(state.original, of: state.device)
         }
         return true

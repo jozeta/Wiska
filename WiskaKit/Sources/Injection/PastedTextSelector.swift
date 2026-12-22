@@ -19,9 +19,14 @@ public enum PastedTextSelector {
         else { return nil }
         let range = NSRange(location: start + found.location, length: found.length)
         guard select(range, in: element) else { return nil }
-        // Some apps accept the call and ignore it: only a selection that took counts.
-        guard let now = selectedRange(of: element), now.location == range.location, now.length == range.length
-        else { return nil }
+        // Some apps accept the call and ignore it, or count characters differently in their value
+        // and their selection: only a selection that reads as the pasted text counts.
+        guard let now = selectedRange(of: element), now.location == range.location, now.length == range.length,
+              PastedRange.isPasted(selectedText(of: element), pasted: pasted)
+        else {
+            _ = select(NSRange(location: caret, length: 0), in: element)   // as it was
+            return nil
+        }
         return range
     }
 
@@ -44,6 +49,13 @@ public enum PastedTextSelector {
               let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID(),
               AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil } // swiftlint:disable:this force_cast -- AX returns a CFTypeRef; a CF cast cannot fail
         return range
+    }
+
+    private static func selectedText(of element: AXUIElement) -> String? {
+        var selected: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selected) == .success
+        else { return nil }
+        return selected as? String
     }
 
     private static func emptySelection(of element: AXUIElement) -> Int? {

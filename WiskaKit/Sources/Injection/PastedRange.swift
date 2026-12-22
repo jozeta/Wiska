@@ -21,6 +21,12 @@ public enum PastedRange {
         return nil
     }
 
+    /// The selected text reads exactly as what was pasted (line breaks in any form).
+    public static func isPasted(_ selected: String?, pasted: String) -> Bool {
+        guard let selected else { return false }
+        return normalized(selected) == normalized(pasted)
+    }
+
     private static func normalized(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }

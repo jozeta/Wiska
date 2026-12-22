@@ -122,6 +122,28 @@ struct VolumeDuckerTests {
         #expect(output.values["speakers"] == 0.5)
     }
 
+    /// Bluetooth: applied late and rounded to the device's own steps (0.15 asked, 0.125 set).
+    @Test func aLateRoundedChangeIsStillRestored() {
+        let output = FakeVolume(0.5)
+        output.applyLater = true
+        let ducker = ducker(output)
+        ducker.duck()
+        output.applyLater = false
+        output.value = 0.125
+        ducker.restore()
+        #expect(output.value == 0.5)
+    }
+
+    /// A volume key press is a 1/16 step: that's the user, and it stays.
+    @Test func aVolumeKeyStepIsTheUsers() {
+        let output = FakeVolume(0.8)
+        let ducker = ducker(output)
+        ducker.duck()
+        output.value = 0.24 + 0.0625 * 2
+        ducker.restore()
+        #expect(abs((output.value ?? 0) - 0.365) < 0.001)
+    }
+
     /// A quick fn tap (or fn as a modifier) is over before the delay: the sound never dips.
     @Test func aShortPressNeverLowersTheSound() async throws {
         let output = FakeVolume(0.8)

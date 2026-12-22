@@ -39,6 +39,13 @@ struct PastedRangeTests {
         #expect(range == NSRange(location: 2, length: (pasted as NSString).length))
     }
 
+    /// After selecting, the selection must read as the pasted text, or nothing is replaced.
+    @Test func selectionMatchesOnlyThePastedText() {
+        #expect(PastedRange.isPasted("Hello\r\nthere", pasted: "Hello\nthere"))
+        #expect(!PastedRange.isPasted("xHello there", pasted: "Hello there"))
+        #expect(!PastedRange.isPasted(nil, pasted: "Hello"))
+    }
+
     /// Text fields keep "\r\n" or "\r" in some apps (and AppKit turns "\n" into "\r" in a few).
     @Test func carriageReturnsMatchLineBreaks() {
         let value = "a\rb"
